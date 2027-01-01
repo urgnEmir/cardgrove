@@ -1,4 +1,4 @@
-import { App, type Events, Notice, Plugin, PluginSettingTab, Setting, SliderComponent, TFile, TFolder, debounce, getAllTags, getLinkpath, normalizePath, parseYaml, setIcon } from "obsidian";
+import { addIcon, App, type Events, Notice, Plugin, PluginSettingTab, Setting, SliderComponent, TFile, TFolder, debounce, getAllTags, getLinkpath, normalizePath, parseYaml, setIcon } from "obsidian";
 import { buildEdges, changedKeys, classFolders, classTags, classesOf, indexEdges, mainClass, type Edge, type GraphIndex, type NoteInfo } from "./graph";
 import { addLinkTo, changeLinkKey, changeTagsIn, linkpathOf, removeLinkFrom, setFieldIn, setSummaryIn, type Field } from "./write";
 import { boardChanges, changeLabel, movedPath, renameInBoards, same, withFields, type SavedBoard } from "./boards";
@@ -11,6 +11,7 @@ import { badgesOf, imageOf } from "./text";
 import { CardgroveView, VIEW_TYPE } from "./view";
 import { resolveHex, type Board } from "./board";
 import { BoardEmbed } from "./embed";
+import { STAG } from "./icon";
 
 export const THEMES = ["glass", "codex", "blueprint", "minimal", "native", "grove", "astral", "parchment", "terminal", "corkboard", "brutalist", "neon noir"] as const;
 export type ThemeName = (typeof THEMES)[number];
@@ -87,6 +88,7 @@ export default class CardgrovePlugin extends Plugin {
   managed = new Set<string>(); // property names that Metadata Menu or Fileclass classes define
 
   async onload() {
+    addIcon("cardgrove", STAG);
     const data = await this.read();
     if (!data) await this.keepUnreadable();
     this.conf = data ?? structuredClone(DEFAULTS);
@@ -94,7 +96,7 @@ export default class CardgrovePlugin extends Plugin {
     this.registerView(VIEW_TYPE, (leaf) => new CardgroveView(leaf, this));
     this.registerMarkdownCodeBlockProcessor("cardgrove", (source, el, ctx) => ctx.addChild(new BoardEmbed(el, this, source, ctx.sourcePath)));
     this.registerHoverLinkSource(VIEW_TYPE, { display: "Cardgrove", defaultMod: true });
-    this.addRibbonIcon("network", "Open Cardgrove", () => this.activate());
+    this.addRibbonIcon("cardgrove", "Open Cardgrove", () => this.activate());
     this.addCommand({ id: "open", name: "Open", callback: () => this.activate() });
     const showActive = (mode: "focus" | "branch") => async () => {
       // On a board "current" is the note in its middle. Links that are already shown lead back to the open note instead.
@@ -145,7 +147,7 @@ export default class CardgrovePlugin extends Plugin {
     this.addCommand({ id: "go-forward", name: "Go forward", checkCallback: step(1) });
     this.registerEvent(this.app.workspace.on("file-menu", (menu, file) => {
       if (file instanceof TFolder) menu.addItem((i) => i.setTitle("Show folder in Cardgrove").setIcon("folder-tree").onClick(async () => (await this.activate())?.showFolder(file.path)));
-      else if (file instanceof TFile && file.extension === "md") menu.addItem((i) => i.setTitle("Add to Cardgrove").setIcon("network").onClick(async () => (await this.activate())?.add(file.path)));
+      else if (file instanceof TFile && file.extension === "md") menu.addItem((i) => i.setTitle("Add to Cardgrove").setIcon("cardgrove").onClick(async () => (await this.activate())?.add(file.path)));
     }));
     this.addCommand({
       id: "toggle-pin",
@@ -580,6 +582,8 @@ export default class CardgrovePlugin extends Plugin {
 }
 
 class CardgroveSettings extends PluginSettingTab {
+  icon = "cardgrove";
+
   constructor(app: App, private plugin: CardgrovePlugin) { super(app, plugin); }
 
   // The settings as a list, which Obsidian draws itself and finds in its search.

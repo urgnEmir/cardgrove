@@ -87,7 +87,7 @@ export class BoardEmbed extends MarkdownRenderChild {
     button("minus", "Zoom out", () => board.zoom(1 / 1.2));
     button("plus", "Zoom in (or Ctrl + wheel)", () => board.zoom(1.2));
     button("maximize", "Fit to view", () => board.fit());
-    button("network", "Open in Cardgrove", async () => (await this.plugin.activate())?.openBoard(saved));
+    button("cardgrove", "Open in Cardgrove", async () => (await this.plugin.activate())?.openBoard(saved));
     return null;
   }
 }

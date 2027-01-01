@@ -18,7 +18,7 @@ export class CardgroveView extends ItemView {
 
   getViewType() { return VIEW_TYPE; }
   getDisplayText() { return this.board?.getDisplayText() ?? "Cardgrove"; }
-  getIcon() { return "network"; }
+  getIcon() { return "cardgrove"; }
 
   async onOpen() {
     this.addChild(this.board);

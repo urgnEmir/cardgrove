@@ -64,8 +64,9 @@ describe("Cardgrove live checks", { concurrency: 4, timeout: 90_000 }, () => {
       assert.ok(keys.some((k) => k.includes("Logic/Register.md")), `expected Register position in Untitled board 1, got ${JSON.stringify(keys)}`);
     });
     await t.test("Ctrl+Z puts the moved card back, Ctrl+Shift+Z moves it again", async () => {
-      const moved = () => Object.keys(c.data().boards[0].positions).length, press = async (mods, want, label) => { await c.run(B + "board.contentEl.focus(); return 1"); await c.key("z", mods); return waitFor(() => moved() === want, label, 2000).then(() => true, () => false); };
-      assert.deepEqual([moved(), await press(2, 0, "undo"), await press(10, 1, "redo")], [1, true, true], `positions now: ${JSON.stringify(c.data().boards[0].positions)}`);
+      const moved = () => { try { return Object.keys(c.data().boards[0].positions).length; } catch { return -1; } }; // the file can be half written
+      const press = async (mods, want, label) => { await c.run(B + "board.contentEl.focus(); return 1"); await c.key("z", mods); return waitFor(() => moved() === want, label, 2000).then(() => true, () => false); };
+      assert.deepEqual([await waitFor(() => moved() === 1, "the move in data.json"), await press(2, 0, "undo"), await press(10, 1, "redo")], [true, true, true], `positions now: ${JSON.stringify(c.data().boards[0].positions)}`);
     });
     await t.test("double-click keeps a pinned Markdown tab and reuses an unpinned one", async () => {
       const mdTabs = () => c.wait("const ls=app.workspace.getLeavesOfType('markdown').map(l=>({file:l.view.file?.path,pinned:!!l.pinned})); return ls.some(x=>x.file==='Logic/Latch.md')?ls:null", "markdown tabs");
@@ -75,7 +76,7 @@ describe("Cardgrove live checks", { concurrency: 4, timeout: 90_000 }, () => {
         await c.click(await waitFor(() => c.at(card("Logic/Latch.md") + " .ct-title"), "Latch card"), 2);
         const unpinned = await mdTabs();
         assert.equal(unpinned.length, 1, `expected unpinned Markdown tab reused, got ${JSON.stringify(unpinned)}`);
-        await c.run("const l=app.workspace.getLeavesOfType('markdown')[0]; await l.openFile(app.vault.getFileByPath('Logic/Digital design.md')); l.setPinned(true); return 1");
+        await c.wait("const l=app.workspace.getLeavesOfType('markdown')[0]; await l.openFile(app.vault.getFileByPath('Logic/Digital design.md')); return l.view.file?.path==='Logic/Digital design.md' && (l.setPinned(true), true)", "Digital design open and pinned"); // again, while the tab is still busy with Latch
         await c.run(B + "board.show('Logic/Flip-flop.md','focus'); return 1");
         await c.click(await waitFor(() => c.at(card("Logic/Latch.md") + " .ct-title"), "Latch card (pinned)"), 2);
         const tabs = await mdTabs();
@@ -568,6 +569,10 @@ describe("Cardgrove live checks", { concurrency: 4, timeout: 90_000 }, () => {
   }));
 
   test("the settings page, pictures from the web and zen mode", (t) => withBoard("frame", {}, async (c) => {
+    await t.test("the stag is drawn in the ribbon and on the tab", async () => {
+      const cards = await c.run("return ['.side-dock-ribbon-action[aria-label=\"Open Cardgrove\"]','.workspace-tab-header[data-type=\"cardgrove-view\"]'].map(s=>document.querySelectorAll(s+' svg.cardgrove rect').length)");
+      assert.deepEqual(cards, [4, 4], "expected the four cards on its antlers in both places");
+    });
     await t.test("the settings page shows every setting and keeps what is changed there", async () => {
       await c.run("app.setting.open(); app.setting.openTabById('cardgrove'); return 1"); await c.wait("return !!app.setting.activeTab?.containerEl.querySelector('.ct-line')", "settings page");
       const page = "const el=app.setting.activeTab.containerEl, row=(n)=>[...el.querySelectorAll('.setting-item')].find(e=>e.querySelector('.setting-item-name')?.textContent===n), put=(i,v)=>{i.value=v; for(const w of ['input','change']) i.dispatchEvent(new Event(w,{bubbles:true}))}; ";
