@@ -15,7 +15,7 @@ npm test           # unit tests
 npm run test:live  # drives hidden copies of Obsidian with mouse and keyboard; needs Linux and an installed Obsidian
 ```
 
-[`test/vault`](test/vault) is a small vault with invented notes, and the pictures in the README come from it. To try things out, open it as a vault and put the plugin into it; its note `Start here` tells you what to try.
+[`test/vault`](test/vault) is a small vault with invented notes, and the pictures in the README and the guide come from it. To try things out, open it as a vault and put the plugin into it; its note `Start here` tells you what to try.
 
 ## Changing something
 
