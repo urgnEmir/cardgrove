@@ -585,15 +585,15 @@ class CardgroveSettings extends PluginSettingTab {
   // The settings as a list, which Obsidian draws itself and finds in its search.
   getSettingDefinitions() {
     const plugin = this.plugin; // its settings are replaced when another computer changed them, so they are read each time
-    // Obsidian would take what comes back from `render` for something to call when the page is closed.
-    const row = (name: string, desc: string, fill: (row: Setting) => void) => ({ name, desc, render: (r: Setting) => { fill(r); } });
+    // `render` must give nothing back: Obsidian would call it when the page is closed.
+    const row = (name: string, desc: string, render: (row: Setting) => void) => ({ name, desc, render });
     const save = async (change: Partial<Settings>, rebuild = false) => { Object.assign(plugin.conf, change); if (rebuild) plugin.rebuild(); await plugin.save(); };
     const text = (name: string, desc: string, get: () => string, change: (v: string) => Partial<Settings>) =>
-      row(name, desc, (r) => r.addText((t) => t.setValue(get()).onChange((v) => save(change(v), true))));
+      row(name, desc, (r) => { r.addText((t) => t.setValue(get()).onChange((v) => save(change(v), true))); });
     const slider = (name: string, desc: string, key: "excerptChars" | "foldAt", limits: [number, number, number]) =>
-      row(name, desc, (r) => r.addSlider((sl) => sl.setLimits(...limits).setValue(plugin.conf[key]).onChange((v) => save({ [key]: v }))));
+      row(name, desc, (r) => { r.addSlider((sl) => sl.setLimits(...limits).setValue(plugin.conf[key]).onChange((v) => save({ [key]: v }))); });
     const choice = <K extends "theme" | "background" | "density" | "minimap" | "papers">(name: string, desc: string, key: K, options: Record<string, string>) =>
-      row(name, desc, (r) => r.addDropdown((d) => d.addOptions(options).setValue(plugin.conf[key]).onChange((v) => save({ [key]: v }))));
+      row(name, desc, (r) => { r.addDropdown((d) => d.addOptions(options).setValue(plugin.conf[key]).onChange((v) => save({ [key]: v }))); });
     const named = (options: readonly string[]) => Object.fromEntries(options.map((o) => [o, capital(o)]));
     return [
       { type: "group" as const, items: [

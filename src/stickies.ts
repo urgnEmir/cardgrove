@@ -610,7 +610,6 @@ export class Stickies {
       if (!dom) return;
       dom.addClass("ct-type-item");
       dom.dataset.ctPaper = color;
-      dom.style.setProperty("--ct-color", "var(--ct-paper)");
     });
     menu.addSeparator();
     menu.addItem((i) => i.setTitle("Ungroup").setIcon("ungroup").onClick(() => this.alter(ids, ({ group: _, ...free }) => free)));

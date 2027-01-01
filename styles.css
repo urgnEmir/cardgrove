@@ -340,7 +340,8 @@
 .ct-type input.ct-swatch::-webkit-color-swatch-wrapper { display: none; }
 .ct-muted { font-size: 12px; color: var(--text-faint); }
 
-/* Color dots next to type names in the link menu. */
+/* Color dots next to type names in the link menu, and next to the colors of a group of sticky notes. */
+.ct-type-item[data-ct-paper] { --ct-color: var(--ct-paper); }
 .ct-type-pick { display: flex; align-items: center; gap: 8px; }
 :is(.menu-item.ct-type-item .menu-item-title, .ct-type-pick)::before {
   content: "";

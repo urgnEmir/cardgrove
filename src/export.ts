@@ -83,7 +83,7 @@ export async function drawBoard(viewport: HTMLElement, world: HTMLElement, zoom:
   const copy = world.cloneNode(true) as HTMLElement;
   await inlinePictures(world, copy, load);
   copy.className = "ct-world";
-  copy.style.setProperty("--ct-zoom", "1"); // the picture is drawn at full size
+  copy.style.removeProperty("--ct-zoom"); // the picture is drawn at full size
   copy.style.transform = `translate(${PAD - x0}px, ${PAD - y0}px)`;
   copy.querySelectorAll(".is-selected, .ct-find-active, .is-hi").forEach((n) => n.classList.remove("is-selected", "ct-find-active", "is-hi"));
 

@@ -1923,7 +1923,7 @@ export class Board extends Component implements HoverParent {
       },
       // `next`: the elements that took their place, when the drop drew them again.
       land: (next: (HTMLElement | undefined)[] = els) => {
-        for (const el of els) { el.style.rotate = ""; el.style.scale = ""; }
+        for (const el of els) for (const name of ["rotate", "scale"]) el.style.removeProperty(name);
         const a = sway.angle;
         if (time) for (const el of next) this.animate(el, [{ rotate: `${a}deg`, scale: LIFT }, { rotate: `${-a * 0.35}deg`, scale: "0.99", offset: 0.55 }, { rotate: "0deg", scale: "1" }], 320);
       },
