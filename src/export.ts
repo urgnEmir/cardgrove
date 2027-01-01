@@ -12,8 +12,9 @@ export function imageName(title: string): string {
   return `${title.replace(/[\\/:*?"<>|#^[\]]+/g, "-").replace(/^[.\s-]+|[.\s-]+$/g, "").slice(0, 100) || "Cardgrove"}.png`;
 }
 
-async function dataUrl(src: string | Blob): Promise<string> {
-  const blob = typeof src === "string" ? await (await fetch(src)).blob() : src;
+export type Load = (url: string) => Promise<Blob>; // reads a file the board shows, from this computer or from the web
+
+function dataUrl(blob: Blob): Promise<string> {
   return new Promise((done, fail) => {
     const r = new FileReader();
     r.onload = () => done(r.result as string);
@@ -25,11 +26,11 @@ async function dataUrl(src: string | Blob): Promise<string> {
 const fonts = new Map<string, Promise<string | null>>(); // font files never change while Obsidian runs, so each is read once
 
 // Every style sheet as it was written; the browser's own copy of a rule can lose borders that use variables.
-async function styles(doc: Document): Promise<string> {
+async function styles(doc: Document, load: Load): Promise<string> {
   const sheets = await Promise.all([...doc.styleSheets].filter((s) => !s.disabled).map(async (s) => {
     const own = s.ownerNode?.nodeName === "STYLE" ? s.ownerNode.textContent : "";
     if (own || !s.href) return { css: own ?? "", base: doc.baseURI };
-    return { css: await (await fetch(s.href)).text(), base: s.href };
+    return { css: await (await load(s.href)).text(), base: s.href };
   }));
   // A picture cannot load files, so the fonts in use travel inside it.
   const used = new Set([...doc.fonts].filter((f) => f.status === "loaded").map((f) => f.family.replace(/["']/g, "")));
@@ -39,7 +40,7 @@ async function styles(doc: Document): Promise<string> {
       const url = face.match(/url\(\s*["']?(?!data:)([^"')]+)/)?.[1];
       if (!family || !url || !used.has(family)) continue;
       const href = new URL(url, base).href;
-      if (!fonts.has(href)) fonts.set(href, dataUrl(href).catch(() => { fonts.delete(href); return null; }));
+      if (!fonts.has(href)) fonts.set(href, load(href).then(dataUrl).catch(() => { fonts.delete(href); return null; }));
       const data = await fonts.get(href);
       if (data) css = css.replace(face, () => face.replace(/src:[^;}]+/, () => `src: url("${data}")`));
     }
@@ -47,12 +48,13 @@ async function styles(doc: Document): Promise<string> {
   }))).join("\n");
 }
 
-async function inlinePictures(from: HTMLElement, to: HTMLElement) {
+async function inlinePictures(from: HTMLElement, to: HTMLElement, load: Load) {
   const drawn = from.querySelectorAll("canvas");
   to.querySelectorAll("canvas").forEach((c, i) => {
     const img = createEl("img");
     img.className = c.className;
-    img.style.cssText = `${c.style.cssText};width:${drawn[i].clientWidth}px;height:${drawn[i].clientHeight}px`;
+    for (const name of c.style) img.style.setProperty(name, c.style.getPropertyValue(name));
+    Object.assign(img.style, { width: `${drawn[i].clientWidth}px`, height: `${drawn[i].clientHeight}px` });
     try { img.src = drawn[i].toDataURL(); } catch { return; } // a canvas with foreign pictures cannot be read
     c.replaceWith(img);
   });
@@ -62,12 +64,12 @@ async function inlinePictures(from: HTMLElement, to: HTMLElement) {
     el.removeAttribute("loading");
     el.removeAttribute("srcset");
     if (!src || src.startsWith("data:")) return;
-    const data = await dataUrl(src).catch(() => null);
+    const data = await load(src).then(dataUrl).catch(() => null);
     if (data) el.setAttribute(key, data);
   }));
 }
 
-export async function drawBoard(viewport: HTMLElement, world: HTMLElement, zoom: number): Promise<Blob> {
+export async function drawBoard(viewport: HTMLElement, world: HTMLElement, zoom: number, load: Load): Promise<Blob> {
   const doc = viewport.ownerDocument; // a pop-out window has its own
   const zero = world.getBoundingClientRect();
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -79,7 +81,7 @@ export async function drawBoard(viewport: HTMLElement, world: HTMLElement, zoom:
   const w = Math.ceil(x1 - x0 + 2 * PAD), h = Math.ceil(y1 - y0 + 2 * PAD);
 
   const copy = world.cloneNode(true) as HTMLElement;
-  await inlinePictures(world, copy);
+  await inlinePictures(world, copy, load);
   copy.className = "ct-world";
   copy.style.setProperty("--ct-zoom", "1"); // the picture is drawn at full size
   copy.style.transform = `translate(${PAD - x0}px, ${PAD - y0}px)`;
@@ -87,16 +89,21 @@ export async function drawBoard(viewport: HTMLElement, world: HTMLElement, zoom:
 
   // The same elements around the board as on screen, so every rule still finds it. Only their own boxes are gone.
   let tree = viewport.cloneNode(false) as HTMLElement;
-  tree.className = "ct-viewport";
-  tree.style.cssText = `position: relative !important; width: ${w}px !important; height: ${h}px !important;`;
+  tree.className = "ct-viewport ct-shot";
+  tree.removeAttribute("style");
   tree.append(copy);
   for (let el = viewport.parentElement; el && el !== doc.documentElement; el = el.parentElement) {
     const shell = el.cloneNode(false) as HTMLElement;
-    shell.style.cssText += `;display: block !important; position: static !important; width: ${w}px !important; height: ${h}px !important; min-width: 0 !important; max-width: none !important; min-height: 0 !important; max-height: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; transform: none !important; opacity: 1 !important; filter: none !important; overflow: hidden !important; contain: none !important; border-radius: 0 !important; box-shadow: none !important;${el === doc.body ? " background: var(--background-primary) !important;" : ""}`;
+    shell.classList.add("ct-shot-frame");
     shell.append(tree);
     tree = shell;
   }
-  const css = `${await styles(doc)}
+  // ":not(#_)" weighs more than any class a theme may use.
+  const size = `width: ${w}px !important; height: ${h}px !important;`;
+  const css = `${await styles(doc, load)}
+    .ct-shot:not(#_) { position: relative !important; ${size} }
+    .ct-shot-frame:not(#_) { display: block !important; position: static !important; ${size} min-width: 0 !important; max-width: none !important; min-height: 0 !important; max-height: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; transform: none !important; opacity: 1 !important; filter: none !important; overflow: hidden !important; contain: none !important; border-radius: 0 !important; box-shadow: none !important; }
+    body.ct-shot-frame:not(#_) { background: var(--background-primary) !important; }
     *, *::before, *::after { animation: none !important; transition: none !important; }
     ::-webkit-scrollbar { display: none !important; }
     .ct-handle, .ct-hint, .ct-sticky-bar, .ct-sticky-size, .ct-sticky-dot, .ct-sgroup button, .ct-body button, .ct-fold-btn[aria-expanded="true"] { display: none !important; }`;

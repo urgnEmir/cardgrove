@@ -200,7 +200,7 @@ export class Stickies {
     el.setAttr("aria-description", "Sticky note. Enter edits it, Delete removes it."); // Obsidian would show a label as a tooltip over the text
     this.bar(s, el, now);
     const size = s.pinned || small ? null : el.createDiv({ cls: "ct-sticky-size", attr: { "aria-hidden": "true" } });
-    if (size) setIcon(size, "maximize-2");
+    if (size) { setIcon(size, "maximize-2"); el.addClass("can-size"); }
     // Near the top of the board the bar would be cut off, so it goes below.
     const aim = () => {
       const r = el.getBoundingClientRect(), v = this.board.viewport.getBoundingClientRect(), bar = el.querySelector<HTMLElement>(".ct-sticky-bar")!;

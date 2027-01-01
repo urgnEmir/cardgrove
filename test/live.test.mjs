@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { B, buildBundle, card, lab, pngContrast, sleep, waitFor } from "./lab.mjs";
@@ -564,6 +565,40 @@ describe("Cardgrove live checks", { concurrency: 4, timeout: 90_000 }, () => {
       }
     }
     assert.equal(bad.length, 0, `${bad.length} name(s) hard to read:\n${bad.join("\n")}`);
+  }));
+
+  test("the settings page, pictures from the web and zen mode", (t) => withBoard("frame", {}, async (c) => {
+    await t.test("the settings page shows every setting and keeps what is changed there", async () => {
+      await c.run("app.setting.open(); app.setting.openTabById('cardgrove'); return 1"); await c.wait("return !!app.setting.activeTab?.containerEl.querySelector('.ct-line')", "settings page");
+      const page = "const el=app.setting.activeTab.containerEl, row=(n)=>[...el.querySelectorAll('.setting-item')].find(e=>e.querySelector('.setting-item-name')?.textContent===n), put=(i,v)=>{i.value=v; for(const w of ['input','change']) i.dispatchEvent(new Event(w,{bubbles:true}))}; ";
+      const names = await c.run(page + "return ['Parent property','Summary property','Excerpt length','Fold groups after','Theme','Background','Card size','Sticky notes','Minimap','Properties on rich cards','Look of each link type'].filter(n=>!row(n)?.querySelector('input, select'))");
+      assert.deepEqual(names, [], `settings without a field: ${names}`);
+      await c.run(page + "put(row('Theme').querySelector('select'),'parchment'); put(row('Fold groups after').querySelector('input'),'7'); el.querySelector('.ct-line[data-type=prerequisite] .ct-line-dash').click(); put(el.querySelector('input[type=search]'),'PRE'); return 1");
+      await c.wait("return document.querySelector('.cardgrove-view').dataset.ctTheme==='parchment'", "theme on the board"); await c.wait(B + "return !!plugin.conf.edgeStyles.prerequisite", "dashed line");
+      const got = await c.run(B + page + "return {fold:plugin.conf.foldAt, dashed:plugin.conf.edgeStyles.prerequisite, found:[...el.querySelectorAll('.ct-line:not(.is-hidden)')].map(e=>e.dataset.type)}");
+      assert.deepEqual(got, { fold: 7, dashed: { dashed: true }, found: ["prerequisite"] }); await c.run("app.setting.close(); return 1");
+    });
+    await t.test("a picture of the board shows pictures of sites that let no page read them", async () => {
+      const red = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR42mP8z4APMDGMSmMBAEEsARPjH1y+AAAAAElFTkSuQmCC", "base64");
+      const site = http.createServer((_, r) => r.writeHead(200, { "Content-Type": "image/png" }).end(red)).listen(0, "127.0.0.1"); await new Promise((r) => site.once("listening", r));
+      try {
+        await c.run(`await app.vault.create('Web.md', ${JSON.stringify(`A picture from elsewhere\n\n![|100](http://127.0.0.1:${site.address().port}/red.png)\n`)}); return 1`); await c.wait(B + "return plugin.notes.has('Web.md')", "note indexed");
+        await c.run(B + "board.show('Web.md','focus'); return 1"); await c.wait("return [...document.querySelectorAll('.ct-center img')].some(i=>i.complete&&i.naturalWidth===10)", "picture on the card");
+        await c.run("app.commands.executeCommandById('cardgrove:save-picture'); return 1"); const file = await c.wait("return app.vault.getFiles().find(f=>f.extension==='png')?.path ?? null", "saved picture", 8000);
+        const count = await c.run(`const i=await createImageBitmap(new Blob([await app.vault.adapter.readBinary(${JSON.stringify(file)})])), x=new OffscreenCanvas(i.width,i.height).getContext('2d'); x.drawImage(i,0,0); const d=x.getImageData(0,0,i.width,i.height).data; let n=0; for(let k=0;k<d.length;k+=4) if(d[k]>220&&d[k+1]<40&&d[k+2]<40) n++; return n`);
+        assert.ok(count > 30_000, `expected a red square of 200 x 200 pixels in the saved picture, got ${count} red pixels`);
+      } finally { site.close(); }
+    });
+    await t.test("zen mode leaves only the board, and goes along when the board gets a window of its own", async () => {
+      const seen = (x) => x.run("return ['.workspace-ribbon','.status-bar','.mod-left-split','.mod-root .workspace-tab-header-container','.markdown-source-view','.cardgrove-view'].filter(s=>[...document.querySelectorAll(s)].some(e=>e.getBoundingClientRect().width>0)).join(' ')");
+      await c.run(B + "app.workspace.leftSplit.expand(); app.workspace.setActiveLeaf(app.workspace.getLeavesOfType('cardgrove-view')[0],{focus:true}); return 1"); await sleep(300); const before = await seen(c);
+      await c.run(B + "board.toggleZen(true); return 1"); assert.equal(await seen(c), ".cardgrove-view");
+      await c.key("Escape"); assert.equal(await seen(c), before, "expected everything back");
+      await c.run(B + "board.toggleZen(true); app.commands.executeCommandById('workspace:move-to-new-window'); return 1"); const w = await c.popup(); await w.wait("return !!document.querySelector('.cardgrove-view .ct-card')", "board in its own window"); await sleep(600);
+      assert.equal(await seen(w), ".cardgrove-view", "expected only the board in the new window"); assert.equal(await seen(c), before.replace(" .cardgrove-view", ""), "expected the first window as it was");
+      await c.run(B + "board.toggleZen(false); return 1"); assert.match(await seen(w), /tab-header/); assert.equal(await c.run("return document.querySelectorAll('.cardgrove-zen').length") + await w.run("return document.querySelectorAll('.cardgrove-zen').length"), 0);
+    });
+    assert.deepEqual(c.errors, []);
   }));
 
   test("a data.json that cannot be read is kept, and said", async () => {

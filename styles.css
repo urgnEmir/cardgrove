@@ -32,9 +32,9 @@
   --ct-note-bar: var(--ct-stack);
   --ct-ink-soft: var(--text-muted);
   position: relative;
-  padding: 0 !important;
   overflow: hidden;
 }
+.workspace-leaf-content[data-type="cardgrove-view"] > .view-content.cardgrove-view { padding: 0; }
 
 .theme-light .cardgrove-view {
   --ct-surface: rgb(255 255 255 / 0.72);
@@ -56,10 +56,10 @@
 [data-ct-bg="dots"] .ct-viewport { background-image: radial-gradient(var(--ct-grid) var(--ct-dot), transparent var(--ct-dot)); }
 [data-ct-bg="grid"] .ct-viewport { background-image: linear-gradient(var(--ct-grid) 1px, transparent 1px), linear-gradient(90deg, var(--ct-grid) 1px, transparent 1px); }
 .ct-viewport.is-panning { cursor: grabbing; }
-.is-moving, .is-moving * { cursor: grabbing !important; user-select: none !important; }
 .ct-node.is-moved { z-index: 1; }
 .cardgrove-view:not(.is-viewer) > .ct-viewport :is(.ct-tab, .ct-center .ct-title) { cursor: grab; }
 .cardgrove-view:not(.is-viewer) .ct-tier-2 .ct-tab, .ct-embed .cardgrove-view :is(.ct-tab, .ct-center .ct-title) { cursor: default; }
+.cardgrove-view:not(.is-viewer) > .ct-viewport > .ct-world.is-moving, .cardgrove-view:not(.is-viewer) > .ct-viewport > .ct-world.is-moving * { cursor: grabbing; user-select: none; }
 .ct-viewport :is(.ct-tab, .ct-card:not(.ct-center), .ct-center .ct-title) { user-select: none; }
 .ct-viewport.is-drop { box-shadow: inset 0 0 0 3px var(--interactive-accent); }
 .ct-body.ct-loading { position: absolute; inset: 0; visibility: hidden; }
@@ -83,9 +83,7 @@
    parent and link are see-through versions of the text color. Whatever is made from such a color is see-through as well, so the
    text says "/ 1", and the label brings its own ground, which is about as dark as the text color is light. */
 .ct-tab, .ct-edge-pill {
-  background: var(--ct-tone);
   background: linear-gradient(oklch(from var(--ct-tone) l c h / calc(alpha * 1.12 - 0.12)) 0 0) var(--ct-note-bar); /* never see-through, unlike --ct-stack */
-  color: #000;
   color: oklch(from var(--ct-tone) clamp(0, (0.57 - l * alpha - (1.15 - l) * (1 - alpha)) * 1000000, 1) 0 0 / 1);
 }
 
@@ -355,8 +353,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ct-sgroup, .ct-sticky, .ct-sticky::after, .ct-sticky *,
-  .ct-deck, .ct-handle, .ct-world.ct-smooth, .ct-card, .ct-group, .ct-edge, .ct-arrow, .ct-edge-pill, .ct-peek-btn { transition: none !important; }
+  .cardgrove-view .ct-viewport :is(.ct-sgroup, .ct-sticky, .ct-sticky *, .ct-deck, .ct-handle, .ct-world.ct-smooth, .ct-card, .ct-group, .ct-edge, .ct-arrow, .ct-edge-pill, .ct-peek-btn),
+  .cardgrove-view .ct-viewport .ct-sticky::after { transition: none; }
   .ct-deck:hover { transform: none; }
 }
 
@@ -916,14 +914,15 @@ button.ct-tag.is-tag-only:not(.clickable-icon) { box-shadow: inset 0 0 0 1px var
 .is-viewer .ct-body .atlas-statblock-fence__bar { display: none; }
 .is-viewer .ct-body :is(.atlas-statblock, .fileclass-icon, input) { pointer-events: none; }
 
-/* Zen mode: only the cards, in the tab and around it. Panels are hidden, not closed, so they come back as they were. */
+/* Zen mode: only the cards, in the tab and around it. Panels are hidden, not closed, so they come back as they were.
+   Everything the board stands in is marked, up to the body. */
 .is-zen > :is(.ct-toolbar, .ct-legend, .ct-legend-toggle, .ct-minimap) { display: none; }
 .cardgrove-zen :is(.status-bar, .workspace-ribbon) { display: none; }
-.cardgrove-zen :is(.mod-left-split, .mod-right-split):not(:has(.is-zen)) { display: none; }
-.cardgrove-zen .mod-root:has(.is-zen) :is(.workspace-split, .workspace-tabs):not(:has(.is-zen)) { display: none; }
-.cardgrove-zen :is(.workspace-tabs, .workspace-leaf-content):has(.is-zen) > :is(.workspace-tab-header-container, .view-header) { display: none; }
+.cardgrove-zen :is(.mod-left-split, .mod-right-split):not(.cardgrove-zen) { display: none; }
+.cardgrove-zen.mod-root :is(.workspace-split, .workspace-tabs):not(.cardgrove-zen) { display: none; }
+.cardgrove-zen:is(.workspace-tabs, .workspace-leaf-content) > :is(.workspace-tab-header-container, .view-header) { display: none; }
 /* Without a frame of its own, the window keeps its buttons over the top of the page. */
-.cardgrove-zen:is(.is-frameless, .is-hidden-frameless) .workspace-tabs:has(.is-zen) { padding-top: var(--header-height); }
+.cardgrove-zen:is(.is-frameless, .is-hidden-frameless) .workspace-tabs.cardgrove-zen { padding-top: var(--header-height); }
 
 /* Recall mode */
 .ct-closed { display: flex; align-items: center; justify-content: center; color: var(--text-muted); -webkit-mask-image: none; mask-image: none; }
@@ -1036,7 +1035,7 @@ button.ct-tag.is-tag-only:not(.clickable-icon) { box-shadow: inset 0 0 0 1px var
   transition: width 160ms, height 160ms;
 }
 /* It closes where the note can be sized, so the two are never on top of each other. */
-.ct-sticky:is(:hover, :focus-within, .is-selected, .is-moved):has(.ct-sticky-size)::after { width: 0; height: 0; }
+.ct-sticky.can-size:is(:hover, :focus-within, .is-selected, .is-moved)::after { width: 0; height: 0; }
 .ct-sticky.is-pinned::before {
   content: "";
   position: absolute;
@@ -1119,7 +1118,7 @@ button.ct-tag.is-tag-only:not(.clickable-icon) { box-shadow: inset 0 0 0 1px var
 .ct-sticky.is-low .ct-sticky-tools { translate: 0 -6px; }
 .ct-sticky:is(:hover, :focus-within) .ct-sticky-bar { visibility: visible; transition-delay: 0s; }
 .ct-sticky:is(:hover, :focus-within) .ct-sticky-tools { opacity: 1; translate: 0 0; scale: 1; transition-delay: 60ms; transition-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1.3); }
-.is-moving .ct-sticky-bar { visibility: hidden !important; }
+.ct-world.is-moving .ct-sticky .ct-sticky-bar { visibility: hidden; }
 .ct-sticky-grip { display: flex; color: var(--ct-ink-soft); opacity: 0.8; cursor: grab; }
 .is-pinned .ct-sticky-grip { opacity: 0.3; cursor: default; }
 .ct-sticky-tools .ct-paper { flex: none; width: 18px; height: 18px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: var(--ct-paper); box-shadow: none; cursor: pointer; transition: scale 140ms cubic-bezier(0.2, 0.9, 0.3, 1.6); }
@@ -1245,6 +1244,8 @@ button.ct-tag.is-tag-only:not(.clickable-icon) { box-shadow: inset 0 0 0 1px var
 .ct-card { transition: opacity 120ms, box-shadow 160ms; }
 
 /* Settings: every link type with its color, line and arrow, in as many columns as fit */
+.ct-lines-setting { flex-wrap: wrap; row-gap: var(--size-4-2); }
+.ct-lines, .ct-lines-none { flex: 1 0 100%; }
 .ct-lines { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; }
 .ct-line { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 6px 4px 10px; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); }
 .ct-line.is-hidden, .ct-lines-none.is-hidden { display: none; }
@@ -1263,11 +1264,11 @@ button.ct-tag.is-tag-only:not(.clickable-icon) { box-shadow: inset 0 0 0 1px var
 .ct-lines-none { padding: 12px 0; color: var(--text-muted); }
 
 /* A board inside a note: only the drawing, with a few buttons in the corner */
-.ct-embed { position: relative; margin-block: 0.8em; overflow: hidden; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); }
+.ct-embed { position: relative; height: var(--ct-height); margin-block: 0.8em; overflow: hidden; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); }
 .ct-embed > .cardgrove-view { position: absolute; inset: 0; }
 .ct-embed > .cardgrove-view > :not(.ct-viewport) { display: none; }
 .ct-embed-bar { position: absolute; top: 8px; right: 8px; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-s); background: rgb(0 0 0 / 0.65); opacity: 0.4; transition: opacity 120ms; }
 .ct-embed-bar button { --icon-color: #fff; --icon-color-hover: #fff; color: #fff; }
 .ct-embed:is(:hover, :focus-within) > .ct-embed-bar { opacity: 1; }
-.ct-embed.is-empty { height: auto !important; }
+.ct-embed.is-empty { height: auto; }
 .ct-embed-empty { padding: 12px 14px; color: var(--text-muted); font-size: var(--font-ui-small); }

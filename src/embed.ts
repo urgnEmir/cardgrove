@@ -19,7 +19,7 @@ export class BoardEmbed extends MarkdownRenderChild {
 
   onload() {
     this.containerEl.addClass("ct-embed");
-    this.containerEl.style.height = `${this.block.height}px`;
+    this.containerEl.style.setProperty("--ct-height", `${this.block.height}px`);
     this.plugin.embeds.add(this);
     const io = new IntersectionObserver((seen) => {
       if (!seen.some((e) => e.isIntersecting)) return;

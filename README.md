@@ -131,6 +131,7 @@ None of these is needed, but Cardgrove knows them:
 
 - A note is changed only when you ask for it: by linking, by editing properties or tags, or by making a new note from the board. Everything else in the note stays as it is.
 - Boards, sticky notes and drawings are kept in the plugin's `data.json`, not in your notes. If you sync your vault, what two computers changed on boards is brought together, card by card.
+- To know what is linked to what, Cardgrove reads the names, properties and links of all notes in the vault. It puts something on the clipboard only when you copy a board, and never reads from it.
 - No account, no payment, no ads, no telemetry. Cardgrove sends nothing anywhere. When you export a board as a picture, the images on its cards are read once more, and that includes images your notes load from the web.
 
 ## Good to know
@@ -141,16 +142,7 @@ None of these is needed, but Cardgrove knows them:
 
 ## Development
 
-You need a current version of Node.js (24 or newer).
-
-```bash
-npm install
-npm run build      # checks the types and writes main.js
-npm test           # unit tests
-npm run test:live  # drives hidden copies of Obsidian with mouse and keyboard; needs Linux and an installed Obsidian
-```
-
-The pictures above come from [`test/vault`](test/vault), a small vault with invented notes. To try things out, open it as a vault and put the plugin into it; its note `Start here` tells you what to try.
+[CONTRIBUTING.md](CONTRIBUTING.md) tells you how to build and test Cardgrove, and how to report a problem. Every release is built and signed on GitHub from the source you see here.
 
 ## License
 

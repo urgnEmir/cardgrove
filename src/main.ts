@@ -1,4 +1,4 @@
-import { App, type Events, Notice, Plugin, PluginSettingTab, Setting, TFile, TFolder, debounce, getAllTags, getLinkpath, normalizePath, parseYaml, setIcon } from "obsidian";
+import { App, type Events, Notice, Plugin, PluginSettingTab, Setting, SliderComponent, TFile, TFolder, debounce, getAllTags, getLinkpath, normalizePath, parseYaml, setIcon } from "obsidian";
 import { buildEdges, changedKeys, classFolders, classTags, classesOf, indexEdges, mainClass, type Edge, type GraphIndex, type NoteInfo } from "./graph";
 import { addLinkTo, changeLinkKey, changeTagsIn, linkpathOf, removeLinkFrom, setFieldIn, setSummaryIn, type Field } from "./write";
 import { boardChanges, changeLabel, movedPath, renameInBoards, same, withFields, type SavedBoard } from "./boards";
@@ -582,60 +582,74 @@ export default class CardgrovePlugin extends Plugin {
 class CardgroveSettings extends PluginSettingTab {
   constructor(app: App, private plugin: CardgrovePlugin) { super(app, plugin); }
 
+  // The settings as a list, which Obsidian draws itself and finds in its search.
+  getSettingDefinitions() {
+    const plugin = this.plugin; // its settings are replaced when another computer changed them, so they are read each time
+    // Obsidian would take what comes back from `render` for something to call when the page is closed.
+    const row = (name: string, desc: string, fill: (row: Setting) => void) => ({ name, desc, render: (r: Setting) => { fill(r); } });
+    const save = async (change: Partial<Settings>, rebuild = false) => { Object.assign(plugin.conf, change); if (rebuild) plugin.rebuild(); await plugin.save(); };
+    const text = (name: string, desc: string, get: () => string, change: (v: string) => Partial<Settings>) =>
+      row(name, desc, (r) => r.addText((t) => t.setValue(get()).onChange((v) => save(change(v), true))));
+    const slider = (name: string, desc: string, key: "excerptChars" | "foldAt", limits: [number, number, number]) =>
+      row(name, desc, (r) => r.addSlider((sl) => sl.setLimits(...limits).setValue(plugin.conf[key]).onChange((v) => save({ [key]: v }))));
+    const choice = <K extends "theme" | "background" | "density" | "minimap" | "papers">(name: string, desc: string, key: K, options: Record<string, string>) =>
+      row(name, desc, (r) => r.addDropdown((d) => d.addOptions(options).setValue(plugin.conf[key]).onChange((v) => save({ [key]: v }))));
+    const named = (options: readonly string[]) => Object.fromEntries(options.map((o) => [o, capital(o)]));
+    return [
+      { type: "group" as const, items: [
+        text("Parent property", "The property that places a note under another one.", () => plugin.conf.parentKey, (v) => ({ parentKey: v.trim() || DEFAULTS.parentKey })),
+        text("Summary property", "Shown on a card instead of the start of the note.", () => plugin.conf.summaryKey, (v) => ({ summaryKey: v.trim() || DEFAULTS.summaryKey })),
+        slider("Excerpt length", "Characters from the start of a note when it has no summary.", "excerptChars", [80, 600, 20]),
+        slider("Fold groups after", "A group with more cards than this folds the rest into a stack.", "foldAt", [2, 12, 1]),
+      ] },
+      { type: "group" as const, heading: "Appearance", items: [
+        choice("Theme", "The look of the board. Native uses the colors of your Obsidian theme.", "theme", named(THEMES)),
+        choice("Background", "The pattern behind the cards.", "background", named(BACKGROUNDS)),
+        choice("Card size", "Compact shows titles only. Rich adds the properties below.", "density", named(DENSITIES)),
+        choice("Sticky notes", "Match theme makes them dark on a dark board. Paper keeps them light everywhere.", "papers", PAPER_LOOKS),
+        choice("Minimap", "A small map in the corner of the board. Auto shows it when part of the board is off screen.", "minimap", named(MINIMAPS)),
+        text("Properties on rich cards", "Separated by commas, for example: level, role.", () => plugin.conf.badgeKeys.join(", "), (v) => ({ badgeKeys: v.split(",").map((k) => k.trim()).filter(Boolean) })),
+      ] },
+      { type: "group" as const, heading: "Link lines", items: [
+        row("Look of each link type", "Click a color, the line or the arrow to change it.", (r) => this.lines(r)),
+      ] },
+    ];
+  }
+
+  // Obsidian before 1.13 does not know that list, so it is drawn here. There a slider shows its number only on request.
   display() {
-    const { containerEl: el } = this;
-    const s = this.plugin.conf;
-    el.empty();
-    const text = (name: string, desc: string, key: "parentKey" | "summaryKey") =>
-      new Setting(el).setName(name).setDesc(desc).addText((t) => t.setValue(s[key]).onChange(async (v) => {
-        s[key] = v.trim() || DEFAULTS[key];
-        this.plugin.rebuild();
-        await this.plugin.save();
-      }));
-    text("Parent property", "The property that places a note under another one.", "parentKey");
-    text("Summary property", "Shown on a card instead of the start of the note.", "summaryKey");
-    new Setting(el).setName("Excerpt length").setDesc("Characters from the start of a note when it has no summary.")
-      .addSlider((sl) => sl.setLimits(80, 600, 20).setValue(s.excerptChars).setDynamicTooltip().onChange(async (v) => { s.excerptChars = v; await this.plugin.save(); }));
-    new Setting(el).setName("Fold groups after").setDesc("A group with more cards than this folds the rest into a stack.")
-      .addSlider((sl) => sl.setLimits(2, 12, 1).setValue(s.foldAt).setDynamicTooltip().onChange(async (v) => { s.foldAt = v; await this.plugin.save(); }));
+    this.containerEl.empty();
+    for (const { heading, items } of this.getSettingDefinitions()) {
+      if (heading) new Setting(this.containerEl).setName(heading).setHeading();
+      for (const { name, desc, render } of items) {
+        const row = new Setting(this.containerEl).setName(name).setDesc(desc);
+        render(row);
+        for (const c of row.components) if (c instanceof SliderComponent) c.setDynamicTooltip();
+      }
+    }
+  }
 
-    new Setting(el).setName("Appearance").setHeading();
-    const choice = <K extends "theme" | "background" | "density" | "minimap">(name: string, desc: string, key: K, options: readonly Settings[K][]) =>
-      new Setting(el).setName(name).setDesc(desc).addDropdown((d) => {
-        for (const o of options) d.addOption(o, capital(o));
-        d.setValue(s[key]).onChange(async (v) => { s[key] = v as Settings[K]; await this.plugin.save(); });
-      });
-    choice("Theme", "The look of the board. Native uses the colors of your Obsidian theme.", "theme", THEMES);
-    choice("Background", "The pattern behind the cards.", "background", BACKGROUNDS);
-    choice("Card size", "Compact shows titles only. Rich adds the properties below.", "density", DENSITIES);
-    new Setting(el).setName("Sticky notes").setDesc("Match theme makes them dark on a dark board. Paper keeps them light everywhere.").addDropdown((d) =>
-      d.addOptions(PAPER_LOOKS).setValue(s.papers).onChange(async (v) => { s.papers = v as Settings["papers"]; await this.plugin.save(); }));
-    choice("Minimap", "A small map in the corner of the board. Auto shows it when part of the board is off screen.", "minimap", MINIMAPS);
-    new Setting(el).setName("Properties on rich cards").setDesc("Separated by commas, for example: level, role.")
-      .addText((t) => t.setValue(s.badgeKeys.join(", ")).onChange(async (v) => {
-        s.badgeKeys = v.split(",").map((k) => k.trim()).filter(Boolean);
-        this.plugin.rebuild();
-        await this.plugin.save();
-      }));
-
+  // Every type of link with its color, line and arrow, below the search for them.
+  private lines(setting: Setting) {
+    const { plugin } = this, el = setting.settingEl;
     const restyle = async (type: string, change: EdgeStyle) => {
-      const next = { ...s.edgeStyles[type], ...change };
+      const s = plugin.conf, next = { ...s.edgeStyles[type], ...change };
       // Only differences are kept, so a type set back to its default leaves nothing behind.
       if (next.dashed === isDashed(type, {})) delete next.dashed;
       if (next.arrow === isArrowed(type, {})) delete next.arrow;
       const { [type]: _, ...rest } = s.edgeStyles;
       s.edgeStyles = Object.keys(next).length ? { ...rest, [type]: next } : rest;
-      await this.plugin.save();
+      await plugin.save();
     };
-    new Setting(el).setName("Link lines").setDesc("Click a color, the line or the arrow to change it.").setHeading()
-      .addSearch((f) => f.setPlaceholder("Find a link type").onChange((v) => {
-        const q = v.trim().toLowerCase();
-        for (const row of rows) row.toggleClass("is-hidden", !row.dataset.type!.toLowerCase().includes(q));
-        none.toggleClass("is-hidden", rows.some((r) => !r.hasClass("is-hidden")));
-      }));
+    setting.addSearch((f) => f.setPlaceholder("Find a link type").onChange((v) => {
+      const q = v.trim().toLowerCase();
+      for (const row of rows) row.toggleClass("is-hidden", !row.dataset.type!.toLowerCase().includes(q));
+      none.toggleClass("is-hidden", rows.some((r) => !r.hasClass("is-hidden")));
+    }));
+    el.addClass("ct-lines-setting");
     const list = el.createDiv("ct-lines");
     const none = el.createDiv({ cls: "ct-lines-none is-hidden", text: "No link type with that name." });
-    const rows = this.plugin.types.map((type) => {
+    const rows = plugin.types.map((type) => {
       const row = list.createDiv("ct-line");
       row.dataset.type = type;
       const pick = row.createEl("input", { cls: "ct-line-color", attr: { type: "color", "aria-label": `Color for ${type}` } });
@@ -647,24 +661,23 @@ class CardgroveSettings extends PluginSettingTab {
       const reset = row.createEl("button", { cls: "clickable-icon", attr: { "aria-label": `Reset ${type} to its default look` } });
       setIcon(reset, "rotate-ccw");
       const sync = () => {
-        const dashed = this.plugin.dashed(type), arrowed = this.plugin.arrowed(type);
-        row.style.setProperty("--ct-color", this.plugin.color(type));
-        pick.value = resolveHex(this.plugin.color(type), el);
+        const dashed = plugin.dashed(type), arrowed = plugin.arrowed(type);
+        row.style.setProperty("--ct-color", plugin.color(type));
+        pick.value = resolveHex(plugin.color(type), el);
         dash.toggleClass("is-dashed", dashed);
         dash.setAttr("aria-label", `${type}: ${dashed ? "dashed" : "solid"} line, click for ${dashed ? "solid" : "dashed"}`);
         arrow.toggleClass("is-on", arrowed);
         arrow.setAttr("aria-label", `Arrow on ${type} lines`);
         arrow.setAttr("aria-pressed", String(arrowed));
-        reset.toggleClass("is-unused", !s.colors[type] && !s.edgeStyles[type]);
+        reset.toggleClass("is-unused", !plugin.conf.colors[type] && !plugin.conf.edgeStyles[type]);
       };
       pick.oninput = () => row.style.setProperty("--ct-color", pick.value);
-      pick.onchange = async () => { s.colors[type] = pick.value; sync(); await this.plugin.save(); };
-      dash.onclick = async () => { await restyle(type, { dashed: !this.plugin.dashed(type) }); sync(); };
-      arrow.onclick = async () => { await restyle(type, { arrow: !this.plugin.arrowed(type) }); sync(); };
-      reset.onclick = async () => { delete s.colors[type]; delete s.edgeStyles[type]; sync(); await this.plugin.save(); };
+      pick.onchange = async () => { plugin.conf.colors[type] = pick.value; sync(); await plugin.save(); };
+      dash.onclick = async () => { await restyle(type, { dashed: !plugin.dashed(type) }); sync(); };
+      arrow.onclick = async () => { await restyle(type, { arrow: !plugin.arrowed(type) }); sync(); };
+      reset.onclick = async () => { delete plugin.conf.colors[type]; delete plugin.conf.edgeStyles[type]; sync(); await plugin.save(); };
       sync();
       return row;
     });
   }
 }
-

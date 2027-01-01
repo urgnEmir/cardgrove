@@ -1,4 +1,4 @@
-import { App, Component, type HoverParent, type HoverPopover, Keymap, type KeymapEventHandler, MarkdownRenderer, Menu, type Modifier, Notice, Scope, setIcon, TFile, TFolder, type WorkspaceSidedock } from "obsidian";
+import { App, Component, type HoverParent, type HoverPopover, Keymap, type KeymapEventHandler, MarkdownRenderer, Menu, type Modifier, Notice, requestUrl, Scope, setIcon, TFile, TFolder, type WorkspaceSidedock } from "obsidian";
 import type CardgrovePlugin from "./main";
 import { BACKGROUNDS, DENSITIES, PAPER_LOOKS, THEMES, capital, type Settings } from "./main";
 import { BoardsModal, CreateNoteModal, EditModal, FolderModal, NoteModal, PickTypeModal, TagModal, TypeModal } from "./modals";
@@ -68,6 +68,13 @@ export function resolveHex(css: string, host: HTMLElement): string {
   ctx.fillRect(0, 0, 1, 1);
   const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
   return a ? "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("") : "#888888";
+}
+
+// Reads a file for a picture of the board. What comes from the web is read by Obsidian: most sites let no page read their pictures.
+async function load(url: string): Promise<Blob> {
+  if (!/^https?:/i.test(url)) return (await window.fetch(url)).blob(); // a file on this computer
+  const { arrayBuffer, headers } = await requestUrl(url);
+  return new Blob([arrayBuffer], { type: headers["content-type"] });
 }
 
 // What the board tells the tab it lives in. A board inside a note has none: it can be looked at, not edited.
@@ -288,6 +295,9 @@ export class Board extends Component implements HoverParent {
       this.bindDrop();
       // Nobody should be left without Obsidian's own controls in another tab.
       this.registerEvent(this.app.workspace.on("active-leaf-change", (leaf) => { if (this.zen && leaf && !leaf.view.containerEl.contains(this.contentEl)) this.toggleZen(false); }));
+      // The board can get into another split, or into a window of its own, whose body receives its classes only after the move.
+      this.registerEvent(this.app.workspace.on("layout-change", () => this.markZen()));
+      this.register(this.contentEl.onWindowMigrated(() => this.markZen()));
       // The mouse is kept off statblocks by the styles.
       this.registerDomEvent(this.viewport, "keydown", (e) => {
         if (!this.viewer || e.key === "Tab" || e.key === "Escape" || !(e.target as HTMLElement).closest(".atlas-statblock")) return;
@@ -2293,9 +2303,20 @@ export class Board extends Component implements HoverParent {
     this.toggleLooks(false);
     this.zen = on;
     this.contentEl.toggleClass("is-zen", on);
-    this.contentEl.ownerDocument.body.toggleClass("cardgrove-zen", on);
+    this.markZen();
     if (on) new Notice("Zen mode. Press Esc to leave.");
     return was;
+  }
+
+  private zenFrame: HTMLElement[] = [];
+
+  // Marks everything the board stands in, up to the body of its window. Whatever else is there gets hidden.
+  private markZen() {
+    for (const el of this.zenFrame) el.removeClass("cardgrove-zen");
+    this.zenFrame = [];
+    if (!this.zen) return;
+    for (let el = this.contentEl.parentElement; el && el !== this.doc.documentElement; el = el.parentElement) this.zenFrame.push(el);
+    for (const el of this.zenFrame) el.addClass("cardgrove-zen");
   }
 
   // Undo or redo what a board wrote to notes. Locked like every other write.
@@ -2441,7 +2462,7 @@ export class Board extends Component implements HoverParent {
       await Promise.all(late.map((c) => { const fill = this.waiting.get(c)!; this.waiting.delete(c); this.lazy?.unobserve(c); return fill(); }));
       if (late.length) await new Promise((r) => window.setTimeout(r, 800)); // statblocks and drawings follow a moment later
       this.clearHover();
-      const blob = await drawBoard(this.viewport, this.world, this.scale);
+      const blob = await drawBoard(this.viewport, this.world, this.scale, load);
       if (to === "clipboard") {
         await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
         new Notice("Copied the board as a picture.");
