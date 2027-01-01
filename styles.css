@@ -1,0 +1,1273 @@
+/* Cardgrove. Every surface color comes from the active theme; only link types bring their own color (--ct-color),
+   which a theme may shift to its own tone (--ct-tone). */
+
+/* Translucent themes (Blur and friends) leave every background transparent, so cards bring their own frosted surface. */
+.cardgrove-view {
+  --ct-surface: rgb(18 16 26 / 0.62);
+  --ct-surface-strong: rgb(18 16 26 / 0.8);
+  --ct-stack: rgb(40 36 54);
+  --ct-line: color-mix(in srgb, var(--text-normal) 16%, transparent);
+  --ct-frost: blur(10px);
+  --ct-radius: 4px;
+  --ct-ground: transparent;
+  --ct-grid: var(--background-modifier-border);
+  --ct-title-font: var(--font-interface);
+  --ct-border: 1px;
+  --ct-line-w: 2;
+  --ct-dot: 1px;
+  --ct-shadow: none;
+  --ct-shadow-main: var(--ct-shadow);
+  /* Sticky notes. The paper is light in every theme; how it is cut, lit and lifted is up to the theme. */
+  --ct-note-radius: 7px;
+  --ct-note-ground: rgb(24 22 32); /* what a dark note is mixed with */
+  --ct-on-note: #1e2126; /* ink on a note */
+  --ct-marker-blend: normal;
+  --ct-note-edge: transparent;
+  --ct-note-shadow: 0 1px 1px rgb(0 0 0 / 0.25), 0 6px 14px -4px rgb(0 0 0 / 0.45);
+  --ct-note-lift: 0 2px 3px rgb(0 0 0 / 0.2), 0 24px 34px -10px rgb(0 0 0 / 0.6);
+  --ct-note-light: linear-gradient(150deg, rgb(255 255 255 / 0.28), transparent 45%, rgb(0 0 0 / 0.05));
+  --ct-note-texture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+  /* The text of the theme, for the bar: on the paper itself these names mean dark ink. */
+  --ct-ink: var(--text-normal);
+  --ct-note-bar: var(--ct-stack);
+  --ct-ink-soft: var(--text-muted);
+  position: relative;
+  padding: 0 !important;
+  overflow: hidden;
+}
+
+.theme-light .cardgrove-view {
+  --ct-surface: rgb(255 255 255 / 0.72);
+  --ct-surface-strong: rgb(255 255 255 / 0.9);
+  --ct-stack: rgb(226 226 232);
+  --ct-marker-blend: multiply;
+  --ct-note-shadow: 0 1px 1px rgb(0 0 0 / 0.14), 0 5px 12px -4px rgb(0 0 0 / 0.28);
+  --ct-note-lift: 0 2px 3px rgb(0 0 0 / 0.12), 0 22px 30px -10px rgb(0 0 0 / 0.4);
+}
+
+.ct-viewport {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: grab;
+  background-color: var(--ct-ground);
+  background-size: 24px 24px;
+}
+[data-ct-bg="dots"] .ct-viewport { background-image: radial-gradient(var(--ct-grid) var(--ct-dot), transparent var(--ct-dot)); }
+[data-ct-bg="grid"] .ct-viewport { background-image: linear-gradient(var(--ct-grid) 1px, transparent 1px), linear-gradient(90deg, var(--ct-grid) 1px, transparent 1px); }
+.ct-viewport.is-panning { cursor: grabbing; }
+.is-moving, .is-moving * { cursor: grabbing !important; user-select: none !important; }
+.ct-node.is-moved { z-index: 1; }
+.cardgrove-view:not(.is-viewer) > .ct-viewport :is(.ct-tab, .ct-center .ct-title) { cursor: grab; }
+.cardgrove-view:not(.is-viewer) .ct-tier-2 .ct-tab, .ct-embed .cardgrove-view :is(.ct-tab, .ct-center .ct-title) { cursor: default; }
+.ct-viewport :is(.ct-tab, .ct-card:not(.ct-center), .ct-center .ct-title) { user-select: none; }
+.ct-viewport.is-drop { box-shadow: inset 0 0 0 3px var(--interactive-accent); }
+.ct-body.ct-loading { position: absolute; inset: 0; visibility: hidden; }
+
+.ct-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.ct-node { position: absolute; box-sizing: border-box; }
+
+/* A theme's paper, stars or scanlines. Stays put while the board moves. */
+.ct-viewport::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: var(--ct-texture, none); }
+
+/* Where a link's color becomes the theme's version of it. */
+:is(.ct-edge, .ct-arrow, .ct-card, .ct-group, .ct-sgroup, .ct-deck, .ct-edge-pill, .ct-type) {
+  --ct-tone: var(--ct-color);
+  /* For words in that color, which have to be read: lighter on a dark board, darker on a light one, and never as faint as a line may be.
+     The limit on c keeps vivid colors within what a screen can show; beyond that they come out darker or lighter than asked for. */
+  --ct-tone-text: oklch(from var(--ct-tone) max(l, 0.76) min(c, 0.16) h / max(alpha, 0.85));
+}
+:is(.theme-light .cardgrove-view:is([data-ct-theme="glass"], [data-ct-theme="codex"], [data-ct-theme="blueprint"], [data-ct-theme="minimal"], [data-ct-theme="native"]), .cardgrove-view[data-ct-theme="parchment"]) :is(.ct-deck, .ct-type) { --ct-tone-text: oklch(from var(--ct-tone) min(l, 0.46) min(c, 0.16) h / max(alpha, 0.85)); }
+
+/* The name of a link type on its color, in black or white: they read equally well at a lightness of about 0.57.
+   parent and link are see-through versions of the text color. Whatever is made from such a color is see-through as well, so the
+   text says "/ 1", and the label brings its own ground, which is about as dark as the text color is light. */
+.ct-tab, .ct-edge-pill {
+  background: var(--ct-tone);
+  background: linear-gradient(oklch(from var(--ct-tone) l c h / calc(alpha * 1.12 - 0.12)) 0 0) var(--ct-note-bar); /* never see-through, unlike --ct-stack */
+  color: #000;
+  color: oklch(from var(--ct-tone) clamp(0, (0.57 - l * alpha - (1.15 - l) * (1 - alpha)) * 1000000, 1) 0 0 / 1);
+}
+
+/* Lines */
+.ct-edges { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.ct-edge { fill: none; stroke: var(--ct-tone); stroke-width: var(--ct-line-w); opacity: 0.85; }
+.ct-arrow { fill: var(--ct-tone); }
+.ct-edge.ct-dashed { stroke-dasharray: 6 5; }
+.ct-drag-line { fill: none; stroke: var(--interactive-accent); stroke-width: 2; stroke-dasharray: 4 4; }
+
+/* Cards: an index card with a strip of the link's color along the top. */
+.ct-card {
+  display: flex;
+  flex-direction: column;
+  padding: 7px 10px 8px;
+  background: var(--ct-surface);
+  backdrop-filter: var(--ct-frost);
+  border: var(--ct-border) solid var(--ct-line);
+  border-top: 3px solid var(--ct-tone, var(--ct-line));
+  box-shadow: var(--ct-shadow);
+  border-radius: var(--ct-radius);
+  overflow: hidden;
+  cursor: pointer;
+}
+.ct-card:hover { border-color: color-mix(in srgb, var(--text-normal) 32%, transparent); border-top-color: var(--ct-tone, var(--ct-line)); }
+.ct-card:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+.ct-card.ct-drop { outline: 2px dashed var(--interactive-accent); outline-offset: 3px; }
+
+.ct-title {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  letter-spacing: var(--ct-title-spacing, normal);
+  text-transform: var(--ct-title-case, none);
+  margin-bottom: 3px;
+  font-family: var(--ct-title-font);
+  font-size: 13px;
+  font-weight: var(--ct-title-weight, 600);
+  color: var(--ct-title, var(--text-normal));
+}
+.ct-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* The note's class: its icon, or a dot, in a color of its own. */
+.ct-class { flex: none; display: flex; color: var(--ct-class); --icon-size: 14px; }
+.ct-center .ct-class { --icon-size: 17px; }
+.ct-thumb { flex: none; width: 38px; height: 38px; object-fit: cover; border-radius: var(--ct-radius); }
+.ct-class-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ct-class); }
+
+.ct-badges { flex: none; display: flex; gap: 4px; margin-bottom: 4px; overflow: hidden; }
+.ct-badge {
+  min-width: 0;
+  padding: 0 6px;
+  border: 1px solid var(--ct-line);
+  border-radius: var(--ct-radius);
+  font-family: var(--font-interface);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ct-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  font-family: var(--font-text);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  /* Only whole lines, and the last one a little fainter: there may be more. */
+  -webkit-mask: linear-gradient(to bottom, #000 calc(100% - 1lh), rgb(0 0 0 / 0.55)) top / 100% round(down, 100%, 1lh) no-repeat;
+  mask: linear-gradient(to bottom, #000 calc(100% - 1lh), rgb(0 0 0 / 0.55)) top / 100% round(down, 100%, 1lh) no-repeat;
+}
+.ct-body > * { margin-top: 0; margin-bottom: 0.35em; }
+.ct-card:not(.ct-center) { padding-bottom: 3px; } /* room for one more whole line */
+.ct-card:not(.ct-center) .ct-body { line-height: 1.38; }
+.ct-card:not(.ct-center) .ct-body > * { margin-block: 0; line-height: inherit; }
+.ct-body h1, .ct-body h2, .ct-body h3, .ct-body h4, .ct-body h5, .ct-body h6 { font-size: 1em; margin: 0 0 0.2em; }
+.ct-body ul, .ct-body ol { padding-inline-start: 1.2em; }
+.ct-body table { font-size: 0.92em; }
+.ct-body img { max-width: 100%; }
+/* Small cards show a scaled-down, read-only statblock: a click there opens the card, never a counter. */
+.ct-card:not(.ct-center) .ct-statblock { zoom: 0.6; pointer-events: none; }
+.ct-card:not(.ct-center) .atlas-statblock-fence__bar { display: none; }
+.ct-blank { font-style: italic; color: var(--text-faint); }
+
+/* The open note: larger, the theme's accent, and the whole note to scroll through. */
+.ct-center {
+  padding: 14px 18px;
+  background: var(--ct-surface-strong);
+  border: 2px solid var(--interactive-accent);
+  box-shadow: var(--ct-shadow-main);
+  border-radius: calc(var(--ct-radius) * 2);
+  cursor: default;
+}
+.ct-center:hover { border-color: var(--interactive-accent); }
+.ct-center .ct-title { font-size: 16px; margin-bottom: 8px; }
+.ct-center .ct-body {
+  overflow-y: auto;
+  -webkit-mask-image: none;
+  mask-image: none;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-normal);
+  padding-right: 4px;
+}
+.ct-center .ct-body h1 { font-size: 1.3em; margin-top: 0.6em; }
+.ct-center .ct-body h2 { font-size: 1.15em; margin-top: 0.6em; }
+.ct-center .ct-body h3 { font-size: 1.05em; margin-top: 0.5em; }
+
+.ct-root { border: 2px solid var(--interactive-accent); border-top-width: 3px; }
+
+/* Folder view: a parent that lives in another folder. */
+.ct-outside { border-style: dashed; }
+/* Tag filter in the branch view: a parent kept only because a match sits below it. */
+.ct-ancestor-muted { opacity: 0.55; border-style: dashed; }
+
+/* Drag dot for drawing a link. */
+.ct-handle {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: var(--ct-tone, var(--interactive-accent));
+  box-shadow: 0 0 0 2px var(--ct-stack);
+  opacity: 0;
+  cursor: crosshair;
+  transition: opacity 120ms;
+}
+.ct-center .ct-handle { background: var(--interactive-accent); }
+.ct-card:hover .ct-handle, .ct-card:focus-within .ct-handle { opacity: 1; }
+
+/* Groups: a drawer of cards with a divider tab in the link's color. */
+.ct-group {
+  border: 1px solid color-mix(in oklab, var(--ct-tone) 45%, transparent);
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--ct-tone) 5%, transparent);
+}
+.ct-tab {
+  position: absolute;
+  top: -13px;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 5px 5px 0 0;
+  font-family: var(--font-interface);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ct-count { opacity: 0.72; font-variant-numeric: tabular-nums; }
+.ct-tab .ct-count { opacity: 1; font-weight: 500; }
+.ct-tab .ct-fold {
+  height: auto;
+  padding: 0 4px;
+  margin-left: 2px;
+  background: transparent;
+  box-shadow: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* A folded group: the rest of the cards as a stack. */
+.ct-world .ct-deck { /* outranks Obsidian's own button style */
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 8px 12px;
+  background: var(--ct-stack);
+  border: 1px solid var(--ct-line);
+  border-top: 3px solid var(--ct-tone);
+  border-radius: var(--ct-radius);
+  box-shadow:
+    4px 4px 0 -1px var(--ct-stack), 4px 4px 0 0 var(--ct-line),
+    8px 8px 0 -1px var(--ct-stack), 8px 8px 0 0 var(--ct-line);
+  color: var(--text-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 150ms;
+}
+.ct-deck:hover { transform: translate(-2px, -2px); }
+.ct-deck:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+.ct-deck-count { font-family: var(--font-interface); font-size: 22px; font-weight: 600; line-height: 1.1; color: var(--ct-tone-text); }
+.ct-deck-names { max-width: 100%; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.ct-hint, .ct-empty { color: var(--text-muted); font-size: 13px; text-align: center; }
+.ct-empty { width: 320px; }
+
+/* Toolbar and legend float over the board. */
+.ct-toolbar, .ct-legend {
+  position: absolute;
+  z-index: 2;
+  background: var(--ct-surface-strong);
+  backdrop-filter: var(--ct-frost);
+  border: 1px solid var(--ct-line);
+  border-radius: 6px;
+}
+.ct-toolbar { top: 8px; right: 10px; display: flex; align-items: center; gap: 2px; padding: 2px 4px; }
+.ct-toolbar-line { width: 1px; height: 18px; margin: 0 5px; background: var(--ct-line); }
+.ct-status { padding: 0 6px; font-size: 12px; color: var(--text-muted); }
+.ct-toolbar button.ct-show-all { height: 20px; margin-left: 6px; padding: 0 8px; font-size: 11px; }
+.ct-tool.is-active { color: var(--interactive-accent); }
+
+.ct-legend {
+  top: 8px;
+  left: 10px;
+  width: 220px;
+  max-height: calc(100% - 16px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+}
+.ct-search, .ct-tags { width: 100%; height: 26px; font-size: 12px; }
+.ct-types { display: flex; flex-direction: column; }
+.ct-type {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto auto;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ct-type input[type="checkbox"] { margin: 0; }
+.ct-type-name { color: var(--ct-tone-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct-type input.ct-swatch {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: var(--ct-tone);
+  cursor: pointer;
+}
+.ct-type input.ct-swatch::-webkit-color-swatch-wrapper { display: none; }
+.ct-muted { font-size: 12px; color: var(--text-faint); }
+
+/* Color dots next to type names in the link menu. */
+.ct-type-pick { display: flex; align-items: center; gap: 8px; }
+:is(.menu-item.ct-type-item .menu-item-title, .ct-type-pick)::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 8px;
+  border-radius: 2px;
+  background: var(--ct-color);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ct-sgroup, .ct-sticky, .ct-sticky::after, .ct-sticky *,
+  .ct-deck, .ct-handle, .ct-world.ct-smooth, .ct-card, .ct-group, .ct-edge, .ct-arrow, .ct-edge-pill, .ct-peek-btn { transition: none !important; }
+  .ct-deck:hover { transform: none; }
+}
+
+.ct-legend-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.ct-legend-head .ct-tool { padding: 2px; height: auto; }
+.ct-legend.is-hidden, .ct-legend-toggle.is-hidden, .ct-find.is-hidden, .ct-bulk.is-hidden, .ct-clear-btn.is-hidden { display: none; }
+.ct-legend-toggle {
+  position: absolute;
+  z-index: 2;
+  top: 8px;
+  left: 10px;
+  background: var(--ct-surface-strong);
+  backdrop-filter: var(--ct-frost);
+  border: 1px solid var(--ct-line);
+}
+.ct-body img { border-radius: 4px; }
+
+/* Hovering: what the card is linked to stays, the rest steps back. */
+.ct-card, .ct-group, .ct-deck, .ct-edge, .ct-arrow, .ct-edge-pill, .ct-peek-btn { transition: opacity 120ms; }
+.ct-world.has-hover :is(.ct-card, .ct-group, .ct-deck, .ct-edge, .ct-arrow, .ct-edge-pill, .ct-peek-btn):not(.is-hi) { opacity: 0.22; }
+/* What several main notes have in common. Pointing at a card still shows what that one is linked to. */
+.ct-world.has-shared:not(.has-hover) :is(.ct-card:not(.ct-center), .ct-group, .ct-deck, .ct-edge, .ct-arrow, .ct-edge-pill, .ct-peek-btn):not(.is-shared) { opacity: 0.2; }
+.ct-world.has-shared:not(.has-hover) .ct-under { opacity: 0.05; }
+:is(.ct-card, .ct-deck).is-shared { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+.ct-edge.is-hi { stroke-width: 3; opacity: 1; }
+.ct-card.is-hi:not(.ct-center) { border-color: var(--ct-tone, var(--interactive-accent)); }
+.ct-group.is-hi { border-color: var(--ct-tone); }
+
+/* A link between two main notes, named on its arc. */
+.ct-edge-pill {
+  transform: translate(-50%, -50%);
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-family: var(--font-interface);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: default;
+}
+.ct-edge-pill:hover { box-shadow: 0 0 0 2px var(--ct-line); }
+
+/* Finding a card */
+.ct-world.ct-smooth { transition: transform 200ms ease-out; }
+.ct-find {
+  position: absolute;
+  z-index: 3;
+  top: 48px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: var(--ct-surface-strong);
+  backdrop-filter: var(--ct-frost);
+  border: 1px solid var(--ct-line);
+  border-radius: 6px;
+}
+.ct-find input { width: 180px; height: 26px; font-size: 12px; }
+.ct-find-count { min-width: 46px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.ct-world.has-find :is(.ct-card, .ct-deck, .ct-fold-btn, .ct-sticky, .ct-sgroup):not(.ct-find-match) { opacity: 0.2; }
+:is(.ct-card, .ct-deck, .ct-fold-btn, .ct-sticky, .ct-sgroup).ct-find-active { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+
+.ct-tool:disabled { opacity: 0.35; pointer-events: none; }
+.ct-tags-section { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--ct-line); }
+.ct-tags-label { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--text-muted); --icon-size: 12px; }
+.ct-tags-label span { display: flex; }
+.ct-input-wrap { position: relative; }
+.ct-input-wrap .ct-tags { padding-right: 26px; }
+.ct-clear-btn { position: absolute; right: 2px; top: 2px; height: 22px; padding: 2px 4px; }
+.ct-tags::placeholder { text-overflow: ellipsis; }
+.ct-tag-list { display: flex; flex-wrap: wrap; gap: 4px; max-height: 136px; margin-top: 6px; overflow-y: auto; }
+.ct-tag-list:empty { display: none; }
+.ct-tag { display: flex; gap: 4px; max-width: 100%; height: 22px; padding: 0 6px; font-size: 12px; }
+/* Obsidian styles buttons through button:not(.clickable-icon), so a class alone is not enough. */
+:is(button.ct-tag, .ct-hint button):not(.clickable-icon) { background: var(--ct-stack); border: 1px solid var(--ct-line); box-shadow: none; color: var(--text-normal); }
+:is(button.ct-tag, .ct-hint button):not(.clickable-icon):hover { background: var(--ct-surface-strong); border-color: var(--interactive-accent); }
+.ct-tag span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.ct-tag.is-tag-only:not(.clickable-icon) { box-shadow: inset 0 0 0 1px var(--interactive-accent); border-color: var(--interactive-accent); font-weight: 600; }
+.ct-tag.is-tag-hidden { opacity: 0.7; }
+.ct-tag.is-tag-hidden span:first-child { text-decoration: line-through; }
+.ct-color-reset { height: 16px; padding: 0 2px; --icon-size: 12px; }
+.ct-hint button { margin-top: 8px; }
+.ct-folder-count { margin-left: 10px; font-size: 12px; color: var(--text-faint); }
+
+/* Compact cards are a title and nothing else. */
+[data-ct-density="compact"] .ct-card:not(.ct-center) { justify-content: center; }
+[data-ct-density="compact"] .ct-card:not(.ct-center) .ct-title { margin-bottom: 0; }
+[data-ct-density="compact"] .ct-world .ct-deck { flex-direction: row; justify-content: flex-start; align-items: center; gap: 8px; padding: 0 10px; }
+[data-ct-density="compact"] .ct-deck-count { font-size: 14px; }
+[data-ct-density="compact"] .ct-deck-names { min-width: 0; }
+
+/* Appearance panel */
+.ct-looks {
+  position: absolute;
+  z-index: 4;
+  top: 48px;
+  right: 10px;
+  width: 330px;
+  max-width: calc(100% - 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--ct-stack);
+  border: 1px solid var(--ct-line);
+  border-radius: 6px;
+}
+.ct-looks.is-hidden { display: none; }
+.ct-looks-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ct-looks-label { font-size: 12px; color: var(--text-muted); }
+.ct-looks button:not(.clickable-icon) { height: 26px; padding: 0 10px; font-size: 12px; background: transparent; border: 0; border-radius: 0; box-shadow: none; color: var(--text-normal); cursor: pointer; }
+.ct-looks button:not(.clickable-icon):is(:hover, :focus-visible) { background: color-mix(in srgb, var(--text-normal) 10%, transparent); }
+.ct-looks button:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
+.ct-strip { flex: none; display: flex; overflow: hidden; border: 1px solid var(--ct-line); border-radius: 5px; }
+.ct-strip button + button:not(.clickable-icon) { border-left: 1px solid var(--ct-line); }
+.ct-looks .ct-strip button[aria-pressed="true"] { box-shadow: inset 0 -2px 0 var(--interactive-accent); background: color-mix(in srgb, var(--interactive-accent) 16%, transparent); font-weight: 600; }
+.ct-looks button.ct-theme-now:not(.clickable-icon) { display: flex; align-items: center; gap: 8px; min-width: 170px; border: 1px solid var(--ct-line); border-radius: 5px; }
+.ct-theme-arrow { display: flex; margin-left: auto; --icon-size: 14px; }
+.ct-themes { display: grid; grid-template-columns: 1fr 1fr; overflow: hidden; border: 1px solid var(--ct-line); border-radius: 5px; }
+.ct-themes.is-hidden { display: none; }
+.ct-looks .ct-themes button:not(.clickable-icon) { display: flex; align-items: center; justify-content: flex-start; gap: 8px; height: 30px; }
+.ct-looks .ct-themes button[aria-pressed="true"] { box-shadow: inset 2px 0 0 var(--interactive-accent); font-weight: 600; }
+/* A board in small: the ground, a card on it and the accent. */
+.ct-sample-holder { flex: none; display: flex; border-radius: 3px; background: var(--background-primary); }
+.ct-sample { width: 30px; height: 18px; border: 1px solid var(--ct-line); border-radius: 3px; background: var(--ct-ground); }
+.ct-sample::before { content: ""; position: absolute; inset: 3px 5px; border-top: 3px solid var(--interactive-accent); background: var(--ct-surface-strong); }
+.cardgrove-view:not([data-ct-theme="astral"]) .ct-star { display: none; } /* left over while another theme is tried on */
+
+/* Themes. Each sets the surfaces only; link colors, class colors and the accent stay what they are. */
+.cardgrove-view[data-ct-theme="codex"] {
+  --ct-surface: #211a14;
+  --ct-surface-strong: #281f17;
+  --ct-stack: #33281d;
+  --ct-line: rgb(196 154 88 / 0.38);
+  --ct-ground: #16110d;
+  --ct-grid: rgb(196 154 88 / 0.2);
+  --ct-frost: none;
+  --ct-radius: 3px;
+  --ct-title-font: "Iowan Old Style", "Palatino Linotype", Palatino, "Noto Serif", Georgia, serif;
+}
+.theme-light .cardgrove-view[data-ct-theme="codex"] {
+  --ct-surface: #f7edd8;
+  --ct-surface-strong: #fbf4e4;
+  --ct-stack: #eadcbd;
+  --ct-line: rgb(122 84 32 / 0.4);
+  --ct-ground: #efe2c6;
+  --ct-grid: rgb(122 84 32 / 0.25);
+}
+[data-ct-theme="codex"] .ct-title { font-size: 14px; }
+[data-ct-theme="codex"] .ct-center .ct-title { font-size: 19px; padding-bottom: 6px; border-bottom: 1px solid var(--ct-line); }
+
+.cardgrove-view[data-ct-theme="blueprint"] {
+  --ct-surface: #10243f;
+  --ct-surface-strong: #132b4b;
+  --ct-stack: #1a365c;
+  --ct-line: rgb(134 182 235 / 0.4);
+  --ct-ground: #0a1a30;
+  --ct-grid: rgb(134 182 235 / 0.17);
+  --ct-frost: none;
+  --ct-radius: 2px;
+  --ct-title-font: var(--font-monospace);
+}
+.theme-light .cardgrove-view[data-ct-theme="blueprint"] {
+  --ct-surface: #f3f8fe;
+  --ct-surface-strong: #fafcff;
+  --ct-stack: #d5e4f5;
+  --ct-line: rgb(30 84 146 / 0.42);
+  --ct-ground: #e4eef9;
+  --ct-grid: rgb(30 84 146 / 0.2);
+}
+
+.cardgrove-view[data-ct-theme="minimal"] {
+  --ct-surface: #1b1b1e;
+  --ct-surface-strong: #202024;
+  --ct-stack: #2a2a2f;
+  --ct-ground: #131315;
+  --ct-grid: rgb(255 255 255 / 0.1);
+  --ct-frost: none;
+}
+.theme-light .cardgrove-view[data-ct-theme="minimal"] {
+  --ct-surface: #ffffff;
+  --ct-surface-strong: #ffffff;
+  --ct-stack: #ececef;
+  --ct-ground: #f6f6f7;
+  --ct-grid: rgb(0 0 0 / 0.12);
+}
+
+/* These bring their own ground, so they bring their text too: some Obsidian themes only fit dark surfaces. */
+.cardgrove-view:is([data-ct-theme="codex"], [data-ct-theme="blueprint"], [data-ct-theme="minimal"]) {
+  --text-normal: #f0edf2;
+  --text-muted: #c3bec8;
+  --text-faint: #968f9e;
+  --interactive-normal: var(--ct-stack);
+  --interactive-hover: var(--ct-surface);
+  --checkbox-border-color: color-mix(in srgb, var(--text-normal) 60%, transparent);
+  --checkbox-border-color-hover: var(--text-normal);
+  --tag-background: color-mix(in srgb, var(--text-normal) 10%, transparent);
+  --tag-color: var(--text-normal);
+}
+.theme-light .cardgrove-view:is([data-ct-theme="codex"], [data-ct-theme="blueprint"], [data-ct-theme="minimal"]) {
+  --text-normal: #211c26;
+  --text-muted: #4b4452;
+  --text-faint: #6f6776;
+  --icon-color: var(--text-muted);
+  --icon-color-hover: var(--text-normal);
+  --link-color: oklch(from var(--interactive-accent) min(l, 0.5) c h); /* dark enough on a tinted card */
+  --input-placeholder-color: var(--text-faint);
+}
+
+.cardgrove-view[data-ct-theme="native"], .theme-light .cardgrove-view[data-ct-theme="native"] {
+  --ct-surface: var(--background-primary);
+  --ct-surface-strong: var(--background-primary);
+  --ct-stack: var(--background-secondary);
+  --ct-line: var(--background-modifier-border);
+  --ct-ground: var(--background-secondary);
+  --ct-radius: var(--radius-s);
+}
+
+[data-ct-own] .ct-tool:not(.is-active) { color: var(--text-muted); }
+[data-ct-own] .ct-legend input { color: var(--text-normal); }
+[data-ct-own] .ct-legend input::placeholder { color: var(--text-faint); }
+[data-ct-own] .ct-body a:not(.tag) { color: var(--link-color); }
+
+/* Boards dialog */
+.ct-boards .setting-item-control { flex-wrap: wrap; }
+.ct-boards .setting-item-name { overflow-wrap: anywhere; }
+
+/* Seven themes with one palette each, for dark and light Obsidian alike. Their surfaces are passed on to
+   everything Obsidian draws inside a card: code, tables, statblocks, fields. */
+.cardgrove-view:is([data-ct-theme="grove"], [data-ct-theme="astral"], [data-ct-theme="parchment"], [data-ct-theme="terminal"], [data-ct-theme="corkboard"], [data-ct-theme="brutalist"], [data-ct-theme="neon noir"]) {
+  color-scheme: dark;
+  color: var(--text-normal);
+  --ct-code: 0.78;
+  --ct-marker-blend: normal;
+  --ct-frost: none;
+  --interactive-accent: var(--ct-accent);
+  --interactive-accent-hover: var(--ct-accent);
+  --checkbox-color: var(--ct-accent);
+  --checkbox-color-hover: var(--ct-accent);
+  --checkbox-marker-color: var(--ct-ground);
+  --text-accent: var(--ct-accent);
+  --link-color: var(--ct-accent);
+  --link-color-hover: var(--ct-title);
+  --icon-color: var(--text-muted);
+  --icon-color-hover: var(--ct-title);
+  --background-primary: var(--ct-surface-strong);
+  --background-primary-alt: var(--ct-stack);
+  --background-secondary: var(--ct-stack);
+  --background-modifier-border: var(--ct-line);
+  --background-modifier-form-field: var(--ct-ground);
+  --code-background: var(--ct-stack);
+  --code-normal: var(--text-normal);
+  --input-placeholder-color: var(--text-faint);
+  --interactive-normal: var(--ct-stack);
+  --interactive-hover: var(--ct-surface);
+  --checkbox-border-color: color-mix(in srgb, var(--text-normal) 60%, transparent);
+  --checkbox-border-color-hover: var(--text-normal);
+  --background-modifier-hover: color-mix(in srgb, var(--ct-accent) 14%, transparent);
+  --tag-background: color-mix(in srgb, var(--ct-accent) 14%, transparent);
+  --tag-color: var(--ct-accent);
+}
+:is([data-ct-theme="grove"], [data-ct-theme="astral"], [data-ct-theme="parchment"], [data-ct-theme="terminal"], [data-ct-theme="corkboard"], [data-ct-theme="brutalist"], [data-ct-theme="neon noir"]) :is(.ct-legend input:is(.ct-search, .ct-tags), .ct-find input) { background: var(--ct-ground); border-color: var(--ct-line); }
+:is([data-ct-theme="grove"], [data-ct-theme="astral"], [data-ct-theme="parchment"], [data-ct-theme="terminal"], [data-ct-theme="corkboard"], [data-ct-theme="brutalist"], [data-ct-theme="neon noir"]) .ct-center .ct-body :is(h1, h2, h3, h4, h5, h6) { color: var(--ct-title); }
+/* Obsidian works these out once, for the whole window. A card or a sticky note can be light in a dark Obsidian, or dark in a light one,
+   so they are worked out again from its own text. Code keeps its hues, as light or dark as its ground needs them. */
+:is([data-ct-theme="grove"], [data-ct-theme="astral"], [data-ct-theme="parchment"], [data-ct-theme="terminal"], [data-ct-theme="corkboard"], [data-ct-theme="brutalist"], [data-ct-theme="neon noir"]) .ct-body, .ct-sticky-text {
+  --table-header-color: var(--text-normal);
+  --table-border-color: color-mix(in srgb, var(--text-normal) 25%, transparent);
+  --table-header-border-color: var(--table-border-color);
+  --hr-color: var(--table-border-color);
+  --checklist-done-color: var(--text-muted);
+  --footnote-ref-color: var(--text-muted);
+  --footnote-ref-background: transparent;
+  --callout-title-color: var(--text-normal);
+  --callout-blend-mode: normal;
+  --code-comment: var(--text-faint);
+  --code-punctuation: var(--text-muted);
+  --code-function: oklch(from var(--color-yellow) var(--ct-code) c h);
+  --code-important: oklch(from var(--color-orange) var(--ct-code) c h);
+  --code-keyword: oklch(from var(--color-pink) var(--ct-code) c h);
+  --code-operator: oklch(from var(--color-red) var(--ct-code) c h);
+  --code-tag: var(--code-operator);
+  --code-property: oklch(from var(--color-cyan) var(--ct-code) c h);
+  --code-string: oklch(from var(--color-green) var(--ct-code) c h);
+  --code-value: oklch(from var(--color-purple) var(--ct-code) c h);
+}
+:is([data-ct-theme="grove"], [data-ct-theme="astral"], [data-ct-theme="terminal"], [data-ct-theme="corkboard"], [data-ct-theme="brutalist"], [data-ct-theme="neon noir"]) .ct-card:not(.ct-center):hover { border-color: var(--ct-accent); border-top-color: var(--ct-tone, var(--ct-accent)); }
+
+/* Grove: moss, soft corners, vines */
+.cardgrove-view[data-ct-theme="grove"] {
+  --ct-ground: #0f1612;
+  --ct-texture: radial-gradient(ellipse at center, transparent 45%, rgb(24 42 31 / 0.4));
+  --ct-grid: rgb(143 179 152 / 0.14);
+  --ct-surface: #16211b;
+  --ct-surface-strong: #18251e;
+  --ct-stack: #1f2d25;
+  --ct-line: rgb(132 169 140 / 0.25);
+  --ct-accent: #84a98c;
+  --ct-radius: 14px;
+  --ct-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+  --ct-line-w: 1.5;
+  --ct-title-font: "Source Serif 4", "Iowan Old Style", Palatino, Georgia, serif;
+  --ct-title: #eae6df;
+  --text-normal: #c2ccc4;
+  --text-muted: #c2ccc4;
+  --text-faint: #7e9183;
+}
+[data-ct-theme="grove"] :is(.ct-edge, .ct-arrow, .ct-card, .ct-group, .ct-sgroup, .ct-deck, .ct-edge-pill, .ct-type) { --ct-tone: oklch(from var(--ct-color) l calc(c * 0.75) h); }
+[data-ct-theme="grove"] .ct-center { border-radius: 18px; }
+[data-ct-theme="grove"] .ct-group { border-radius: 18px; }
+[data-ct-theme="grove"] .ct-tab { border-radius: 999px; }
+[data-ct-theme="grove"] .ct-badge { border-radius: 999px; }
+
+/* Astral: a star chart */
+.cardgrove-view[data-ct-theme="astral"] {
+  --ct-ground: #090b14;
+  --ct-texture: radial-gradient(ellipse 60% 50% at 22% 28%, #13172b, transparent), radial-gradient(ellipse 50% 60% at 80% 75%, #13172b, transparent);
+  --ct-grid: rgb(226 209 168 / 0.18);
+  --ct-surface: rgb(15 19 36 / 0.92);
+  --ct-surface-strong: rgb(15 19 36 / 0.96);
+  --ct-stack: #171c33;
+  --ct-line: rgb(212 184 122 / 0.35);
+  --ct-accent: #d4b87a;
+  --ct-radius: 5px;
+  --ct-shadow: inset 0 0 0 3px rgb(212 184 122 / 0.06);
+  --ct-line-w: 1.25;
+  --ct-title-font: Cinzel, "Cormorant Garamond", "Palatino Linotype", Palatino, Georgia, serif;
+  --ct-title: #f3e6c8;
+  --text-normal: #d4d8e8;
+  --text-muted: #d4d8e8;
+  --text-faint: #8d94b3;
+}
+.cardgrove-view[data-ct-theme="astral"][data-ct-bg="grid"] { --ct-grid: rgb(148 163 214 / 0.08); }
+[data-ct-theme="astral"][data-ct-bg="dots"] .ct-viewport {
+  background-image: radial-gradient(var(--ct-grid) 1px, transparent 1px), radial-gradient(rgb(226 209 168 / 0.4) 1px, transparent 1.5px), radial-gradient(rgb(226 209 168 / 0.1) 1px, transparent 1px);
+  background-size: 48px 48px, 170px 130px, 22px 34px;
+  background-position: 0 0, 37px 61px, 9px 13px;
+}
+[data-ct-theme="astral"] .ct-under { stroke-width: 5; opacity: 0.16; }
+[data-ct-theme="astral"] .ct-star { fill: color-mix(in oklab, var(--ct-tone) 45%, #fff6dc); stroke: var(--ct-tone); stroke-opacity: 0.35; stroke-width: 4; }
+[data-ct-theme="astral"] :is(.ct-tab, .ct-edge-pill) { background: #0f1324; border: 1px solid currentColor; color: var(--ct-tone-text); }
+
+/* Parchment: the light one */
+.cardgrove-view[data-ct-theme="parchment"] {
+  color-scheme: light;
+  --ct-code: 0.45;
+  --ct-ground: #f2e9d8;
+  --ct-texture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .26 0 0 0 0 .19 0 0 0 0 .11 0 0 0 .14 0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E");
+  --ct-grid: rgb(92 68 45 / 0.16);
+  --ct-surface: #faf5ea;
+  --ct-surface-strong: #fcf8ef;
+  --ct-stack: #ebdfc8;
+  --ct-line: #c9b99b;
+  --ct-accent: #8c2f2f;
+  --ct-radius: 3px;
+  --ct-shadow: 0 2px 8px rgb(66 48 28 / 0.12);
+  --ct-title-font: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --ct-title: #2b2118;
+  --text-normal: #3e3124;
+  --text-muted: #3e3124;
+  --text-faint: #786552;
+}
+/* Aged ink: the same hues, dark enough to read on paper and to carry pale text. */
+[data-ct-theme="parchment"] :is(.ct-edge, .ct-arrow, .ct-card, .ct-group, .ct-sgroup, .ct-deck, .ct-edge-pill, .ct-type) { --ct-tone: oklch(from var(--ct-color) min(l, 0.45) min(c, 0.1) h / max(alpha, 0.8)); }
+[data-ct-theme="parchment"] .ct-class { color: oklch(from var(--ct-class) 0.48 0.11 h); }
+[data-ct-theme="parchment"] .ct-class-dot { background: oklch(from var(--ct-class) 0.48 0.11 h); }
+[data-ct-theme="parchment"] .ct-edge.ct-dashed { stroke-dasharray: 4 3; }
+[data-ct-theme="parchment"] :is(.ct-tab, .ct-edge-pill) { color: #faf5ea; }
+
+/* Terminal: phosphor on black */
+.cardgrove-view[data-ct-theme="terminal"] {
+  --ct-ground: #060908;
+  --ct-texture: repeating-linear-gradient(rgb(0 255 136 / 0.02) 0 1px, transparent 1px 3px);
+  --ct-grid: rgb(0 255 136 / 0.09);
+  --ct-surface: #0a110e;
+  --ct-surface-strong: #0a110e;
+  --ct-stack: #101c17;
+  --ct-line: rgb(51 255 153 / 0.35);
+  --ct-accent: #33ff99;
+  --ct-radius: 0px;
+  --ct-shadow-main: 0 0 12px rgb(51 255 153 / 0.18);
+  --ct-mono: "JetBrains Mono", "JetBrainsMono Nerd Font", "Fira Code", "FiraCode Nerd Font", ui-monospace, monospace;
+  --ct-title-font: var(--ct-mono);
+  --ct-title-case: uppercase;
+  --ct-title-spacing: 0.06em;
+  --ct-title: #33ff99;
+  --font-text: var(--ct-mono);
+  --font-interface: var(--ct-mono);
+  --text-normal: #b8e6ce;
+  --text-muted: #b8e6ce;
+  --text-faint: #528068;
+}
+[data-ct-theme="terminal"] :is(.ct-edge, .ct-arrow, .ct-card, .ct-group, .ct-sgroup, .ct-deck, .ct-edge-pill, .ct-type) { --ct-tone: oklch(from var(--ct-color) max(l, 0.74) calc(c * 1.35) h); }
+[data-ct-theme="terminal"] .ct-center { border-width: 1px; }
+[data-ct-theme="terminal"] :is(.ct-tab, .ct-edge-pill) { border-radius: 0; font-weight: 700; }
+[data-ct-theme="terminal"] .ct-group { border-radius: 0; }
+
+/* Corkboard: pinned cards and string */
+.cardgrove-view[data-ct-theme="corkboard"] {
+  --tag-color: var(--text-normal); /* the accent is too dark for small text here */
+  --ct-ground: #1e1916;
+  --ct-texture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.45' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .72 0 0 0 0 .55 0 0 0 0 .38 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='260' height='260' filter='url(%23n)'/%3E%3C/svg%3E");
+  --ct-grid: rgb(214 193 165 / 0.08);
+  --ct-surface: #2b2520;
+  --ct-surface-strong: #302923;
+  --ct-stack: #3a322b;
+  --ct-line: rgb(255 240 220 / 0.12);
+  --ct-accent: #c83e37;
+  --ct-radius: 2px;
+  --ct-shadow: 0 6px 14px rgb(0 0 0 / 0.55);
+  --ct-title-font: "Courier Prime", "IBM Plex Mono", "Roboto Slab", "Courier New", monospace;
+  --ct-title: #f4ecdf;
+  --ct-title-weight: 700;
+  --text-normal: #e8e1d5;
+  --text-muted: #e8e1d5;
+  --text-faint: #a3968a;
+  --link-color: #e58b7f;
+}
+[data-ct-theme="corkboard"] :is(.ct-edge, .ct-arrow, .ct-card, .ct-group, .ct-sgroup, .ct-deck, .ct-edge-pill, .ct-type) { --ct-tone: oklch(from var(--ct-color) clamp(0.58, l, 0.7) calc(c * 0.95) h); }
+[data-ct-theme="corkboard"] .ct-edge { opacity: 1; }
+[data-ct-theme="corkboard"] .ct-under { stroke: #000; stroke-width: 3; opacity: 0.4; transform: translateY(3px); }
+[data-ct-theme="corkboard"] .ct-card::before {
+  content: "";
+  position: absolute;
+  top: 1px;
+  left: calc(50% - 3px);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #f08a80, #c83e37 60%);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.6);
+}
+[data-ct-theme="corkboard"] .ct-center::before { top: 4px; width: 8px; height: 8px; left: calc(50% - 4px); }
+[data-ct-theme="corkboard"] :is(.ct-tab, .ct-edge-pill) { border-radius: 2px; font-family: var(--ct-title-font); }
+[data-ct-theme="corkboard"] .ct-edge-pill { transform: translate(-50%, -50%) rotate(-2deg); box-shadow: 0 2px 4px rgb(0 0 0 / 0.5); }
+
+/* Brutalist: hard edges, hard shadows */
+.cardgrove-view[data-ct-theme="brutalist"] {
+  --ct-ground: #141417;
+  --ct-grid: rgb(255 255 255 / 0.18);
+  --ct-dot: 2px;
+  --ct-surface: #1f1f24;
+  --ct-surface-strong: #1f1f24;
+  --ct-stack: #2c2c33;
+  --ct-line: #a1a1aa;
+  --ct-accent: #ffe600;
+  --ct-radius: 2px;
+  --ct-border: 2px;
+  --ct-shadow: 5px 5px 0 #000;
+  --ct-shadow-main: 5px 5px 0 #ffe600;
+  --ct-title-font: "Space Grotesk", Syne, Inter, system-ui, sans-serif;
+  --ct-title: #fff;
+  --ct-title-weight: 800;
+  --text-normal: #d4d4dc;
+  --text-muted: #d4d4dc;
+  --text-faint: #a1a1aa;
+}
+.cardgrove-view[data-ct-theme="brutalist"][data-ct-bg="grid"] { --ct-grid: rgb(255 255 255 / 0.09); }
+[data-ct-theme="brutalist"] :is(.ct-edge, .ct-arrow, .ct-card, .ct-group, .ct-sgroup, .ct-deck, .ct-edge-pill, .ct-type) { --ct-tone: oklch(from var(--ct-color) max(l, 0.74) calc(c * 1.3) h); }
+[data-ct-theme="brutalist"] .ct-edge { opacity: 1; }
+[data-ct-theme="brutalist"] .ct-center { border-color: #e4e4ea; border-radius: 2px; }
+[data-ct-theme="brutalist"] :is(.ct-tab, .ct-edge-pill) { border: 1.5px solid #000; border-radius: 2px; font-weight: 700; }
+
+/* Neon noir: wet streets, lacquered cards */
+.cardgrove-view[data-ct-theme="neon noir"] {
+  --ct-ground: #0b0914;
+  --ct-grid: rgb(192 38 211 / 0.2);
+  --ct-surface: #131022;
+  --ct-surface-strong: #151228;
+  --ct-stack: #1e1935;
+  --ct-line: rgb(232 121 249 / 0.35);
+  --ct-accent: #22d3ee;
+  --ct-radius: 8px;
+  --ct-shadow-main: 0 0 10px rgb(34 211 238 / 0.25), 0 0 26px rgb(232 121 249 / 0.2);
+  --ct-line-w: 1.5;
+  --ct-title-font: Inter, system-ui, sans-serif;
+  --ct-title: #f8fafc;
+  --text-normal: #cbd5e1;
+  --text-muted: #cbd5e1;
+  --text-faint: #8b93ad;
+  --link-color: #f472b6;
+}
+.cardgrove-view[data-ct-theme="neon noir"][data-ct-bg="grid"] { --ct-grid: rgb(192 38 211 / 0.1); }
+[data-ct-theme="neon noir"] :is(.ct-edge, .ct-arrow, .ct-card, .ct-group, .ct-sgroup, .ct-deck, .ct-edge-pill, .ct-type) { --ct-tone: oklch(from var(--ct-color) max(l, 0.72) calc(c * 1.5) h); }
+[data-ct-theme="neon noir"] .ct-edge { opacity: 1; }
+[data-ct-theme="neon noir"] .ct-under { stroke-width: 7; opacity: 0.2; }
+[data-ct-theme="neon noir"] .ct-center { border-width: 1px; border-radius: 8px; }
+[data-ct-theme="neon noir"] :is(.ct-tab, .ct-edge-pill) { background: color-mix(in oklab, var(--ct-tone) 16%, #0b0914); border: 1px solid var(--ct-tone); color: color-mix(in oklab, var(--ct-tone-text) 70%, #fff); }
+
+/* The line below keeps its own width while its link is highlighted, and steps back with it. */
+.ct-under.is-hi { stroke-width: 8; opacity: 0.3; }
+.ct-world.has-hover .ct-under:not(.is-hi) { opacity: 0.05; }
+[data-ct-own] .ct-body .atlas-statblock { border-color: var(--ct-line); }
+
+/* Cards picked with Shift+click, and what can be done with them */
+:is(.ct-card, .ct-sticky).is-selected { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+.ct-bulk {
+  position: absolute;
+  z-index: 3;
+  bottom: 36px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: max-content;
+  max-width: calc(100% - 20px);
+  padding: 6px 8px;
+  background: var(--ct-stack);
+  border: 1px solid var(--ct-line);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.ct-bulk-count { padding: 0 6px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.ct-bulk button { height: 26px; padding: 0 10px; font-size: 12px; background: transparent; border: 1px solid var(--ct-line); box-shadow: none; color: var(--text-normal); cursor: pointer; }
+.ct-bulk button:hover { border-color: var(--interactive-accent); }
+.ct-summary { width: 100%; resize: vertical; margin-bottom: 12px; }
+.ct-chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.ct-chip { height: 24px; padding: 0 8px; font-size: 12px; }
+.ct-chip:hover { text-decoration: line-through; }
+
+/* Excalidraw drawings: the whole drawing, as large as the card allows. Clicks go to the card. */
+.ct-card .ct-drawing { --excalidraw-embed-image-max-width: 100%; display: flex; overflow: hidden; pointer-events: none; -webkit-mask-image: none; mask-image: none; }
+.ct-drawing > *, .ct-drawing :is(p, .internal-embed, .excalidraw-embedded-img, [class*="excalidraw-svg"]) { flex: 1; display: block; min-width: 0; width: 100%; height: 100%; margin: 0; padding: 0; }
+.ct-drawing img, .ct-drawing svg { width: 100%; height: 100%; max-height: 100%; object-fit: contain; }
+
+/* Folding a branch: a small button where the lines leave the card */
+.ct-world .ct-fold-btn {
+  transform: translate(-50%, -50%);
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  background: var(--ct-stack);
+  border: 1px solid var(--ct-line);
+  border-radius: 9px;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-family: var(--font-interface);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ct-world .ct-fold-btn:hover { border-color: var(--interactive-accent); }
+.ct-fold-btn[aria-expanded="false"] { font-weight: 700; }
+
+/* Peek: the links of a neighbor as a second, quieter ring */
+.ct-peek-btn[aria-expanded="false"]:not(:hover, :focus-visible) { color: var(--text-muted); }
+.ct-group.ct-tier-2 { border-style: dashed; background: none; }
+:is(.ct-card, .ct-deck).ct-tier-2:not(:hover, .is-hi, .is-selected) { opacity: 0.82; }
+
+/* Fileclass and Metadata Menu both mark a link with the icon of its class; one is enough. */
+.ct-viewport .fileclass-indicator--link + .fileclass-icon { display: none; }
+
+/* Viewer mode: what other plugins put into a card cannot be clicked either */
+.is-viewer .ct-body .atlas-statblock-fence__bar { display: none; }
+.is-viewer .ct-body :is(.atlas-statblock, .fileclass-icon, input) { pointer-events: none; }
+
+/* Zen mode: only the cards, in the tab and around it. Panels are hidden, not closed, so they come back as they were. */
+.is-zen > :is(.ct-toolbar, .ct-legend, .ct-legend-toggle, .ct-minimap) { display: none; }
+.cardgrove-zen :is(.status-bar, .workspace-ribbon) { display: none; }
+.cardgrove-zen :is(.mod-left-split, .mod-right-split):not(:has(.is-zen)) { display: none; }
+.cardgrove-zen .mod-root:has(.is-zen) :is(.workspace-split, .workspace-tabs):not(:has(.is-zen)) { display: none; }
+.cardgrove-zen :is(.workspace-tabs, .workspace-leaf-content):has(.is-zen) > :is(.workspace-tab-header-container, .view-header) { display: none; }
+/* Without a frame of its own, the window keeps its buttons over the top of the page. */
+.cardgrove-zen:is(.is-frameless, .is-hidden-frameless) .workspace-tabs:has(.is-zen) { padding-top: var(--header-height); }
+
+/* Recall mode */
+.ct-closed { display: flex; align-items: center; justify-content: center; color: var(--text-muted); -webkit-mask-image: none; mask-image: none; }
+.ct-marks { flex: none; display: flex; gap: 4px; padding-top: 4px; }
+.ct-marks button { flex: 1; height: 20px; padding: 0 6px; font-size: 11px; background: transparent; border: 1px solid var(--ct-line); box-shadow: none; color: var(--text-normal); cursor: pointer; }
+.ct-marks button:hover { border-color: var(--interactive-accent); }
+.ct-marks button[aria-pressed="true"] { border-color: currentColor; font-weight: 700; }
+/* A sign as well as a color */
+.ct-card.is-known { --ct-mark: oklch(0.7 0.16 150); --ct-sign: "✓"; }
+.ct-card.is-missed { --ct-mark: oklch(0.68 0.19 25); --ct-sign: "✕"; }
+.ct-card:is(.is-known, .is-missed) { box-shadow: inset 5px 0 0 var(--ct-mark); }
+.ct-card:is(.is-known, .is-missed) .ct-title::after { content: var(--ct-sign); flex: none; width: 18px; height: 18px; margin-left: auto; border-radius: 50%; background: var(--ct-mark); color: #000; font: 700 12px/18px var(--font-interface); text-align: center; }
+.ct-card.ct-out-of-round { opacity: 0.25; }
+.ct-recall:not(.is-hidden) ~ .ct-bulk { bottom: 82px; }
+
+/* The map in the corner, above Obsidian's status bar and clear of the bars at the bottom. */
+.ct-minimap {
+  position: absolute;
+  z-index: 2;
+  right: 10px;
+  bottom: 36px;
+  box-sizing: content-box;
+  width: 176px;
+  overflow: hidden;
+  background: var(--ct-surface-strong);
+  border: 1px solid var(--ct-line);
+  border-radius: var(--ct-radius);
+  color: var(--text-muted);
+  cursor: pointer;
+  touch-action: none;
+}
+.ct-minimap.is-off { display: none; }
+.ct-bulk:not(.is-hidden) ~ .ct-minimap { bottom: 132px; }
+.ct-minimap canvas { display: block; width: 176px; }
+.ct-minimap-view { position: absolute; box-sizing: border-box; border: 1px solid var(--interactive-accent); background: color-mix(in srgb, var(--interactive-accent) 12%, transparent); pointer-events: none; }
+
+/* How each theme cuts and lights the paper */
+/* These two leave the text to Obsidian, whose theme may not fit the solid bar. */
+.cardgrove-view:is([data-ct-theme="glass"], [data-ct-theme="native"]) { --ct-ink: #f0edf2; --ct-ink-soft: #d3ced8; }
+.theme-light .cardgrove-view:is([data-ct-theme="glass"], [data-ct-theme="native"]) { --ct-ink: #211c26; --ct-ink-soft: #4b4452; }
+.cardgrove-view:is([data-ct-theme="codex"], [data-ct-theme="blueprint"], [data-ct-theme="corkboard"]) { --ct-note-radius: var(--ct-radius); }
+.cardgrove-view:is([data-ct-theme="blueprint"], [data-ct-theme="minimal"], [data-ct-theme="native"], [data-ct-theme="terminal"], [data-ct-theme="brutalist"], [data-ct-theme="neon noir"]) { --ct-note-texture: none; --ct-note-light: none; }
+.cardgrove-view:is([data-ct-theme="minimal"], [data-ct-theme="native"]) { --ct-note-shadow: 0 1px 3px rgb(0 0 0 / 0.25); --ct-note-lift: 0 12px 24px -6px rgb(0 0 0 / 0.4); }
+.cardgrove-view[data-ct-theme="native"] { --ct-note-radius: var(--radius-m); --ct-note-bar: rgb(40 36 54); } /* its own surfaces can be see-through */
+.theme-light .cardgrove-view[data-ct-theme="native"] { --ct-note-bar: rgb(226 226 232); }
+.cardgrove-view[data-ct-theme="blueprint"] { --ct-note-edge: rgb(16 52 98 / 0.55); --ct-note-shadow: 0 0 transparent; }
+.cardgrove-view[data-ct-theme="grove"] { --ct-note-radius: 14px; }
+.cardgrove-view[data-ct-theme="astral"] { --ct-note-radius: 5px; --ct-note-shadow: 0 0 0 1px rgb(212 184 122 / 0.5), 0 0 22px rgb(212 184 122 / 0.16); }
+.cardgrove-view[data-ct-theme="parchment"] { --ct-marker-blend: multiply; --ct-note-radius: 3px; --ct-note-edge: rgb(66 48 28 / 0.22); --ct-note-shadow: 0 2px 8px rgb(66 48 28 / 0.25); --ct-note-lift: 0 20px 28px -8px rgb(66 48 28 / 0.45); }
+.cardgrove-view[data-ct-theme="corkboard"] { --ct-note-shadow: 0 6px 14px rgb(0 0 0 / 0.55); }
+.cardgrove-view[data-ct-theme="terminal"] { --ct-note-radius: 0px; }
+.cardgrove-view[data-ct-theme="brutalist"] { --ct-note-radius: 0px; --ct-note-edge: #000; --ct-note-shadow: 5px 5px 0 #000; --ct-note-lift: 11px 11px 0 #000; }
+/* These two glow in the color of the paper, so they are set on the paper. */
+[data-ct-theme="terminal"] :is(.ct-sticky, .ct-sgroup) { --ct-note-shadow: 0 0 12px color-mix(in srgb, var(--ct-paper) 35%, transparent); --ct-note-lift: 0 0 26px color-mix(in srgb, var(--ct-paper) 55%, transparent); }
+[data-ct-theme="neon noir"] :is(.ct-sticky, .ct-sgroup) { --ct-note-shadow: 0 0 0 1px #0b0914, 0 0 0 2px var(--ct-paper), 0 0 20px color-mix(in srgb, var(--ct-paper) 45%, transparent); --ct-note-lift: 0 0 0 1px #0b0914, 0 0 0 2px var(--ct-paper), 0 0 40px color-mix(in srgb, var(--ct-paper) 65%, transparent); }
+
+/* Sticky notes on light paper with dark ink. Dark boards turn them dark further down. */
+:is(.ct-sticky, .ct-sgroup) { --ct-note-fill: var(--ct-paper); --ct-note-ink: #1e2126; --ct-note-strip: 0 0 transparent; }
+[data-ct-paper="yellow"] { --ct-paper: #ffe08a; --ct-paper-fold: #fff0bf; }
+[data-ct-paper="peach"] { --ct-paper: #ffc6a1; --ct-paper-fold: #ffe0cc; }
+[data-ct-paper="mint"] { --ct-paper: #a9e2bd; --ct-paper-fold: #d0f1dc; }
+[data-ct-paper="sky"] { --ct-paper: #bfe0fb; --ct-paper-fold: #e0f0fd; }
+[data-ct-paper="lavender"] { --ct-paper: #d4c0f2; --ct-paper-fold: #eadffa; }
+[data-ct-paper="coral"] { --ct-paper: #ffaea6; --ct-paper-fold: #ffd6d1; }
+.ct-sticky {
+  --ct-code: 0.36;
+  --text-normal: #1e2126;
+  --text-muted: #363b43;
+  --text-faint: #3a3f47;
+  --link-color: #16325f;
+  --link-color-hover: #16325f;
+  --link-external-color: #16325f;
+  --code-normal: #1e2126;
+  --code-background: rgb(0 0 0 / 0.1);
+  --list-marker-color: #1e2126;
+  --checklist-done-color: #3a3f47;
+  --checkbox-border-color: #3f444c;
+  --checkbox-color: #3f444c;
+  --checkbox-marker-color: #fff;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 18px 12px;
+  border: 1px solid var(--ct-note-edge);
+  border-radius: var(--ct-note-radius);
+  color: var(--text-normal);
+  background-color: var(--ct-note-fill);
+  background-image: var(--ct-note-light), var(--ct-note-texture);
+  background-origin: border-box;
+  box-shadow: var(--ct-note-strip), var(--ct-note-shadow);
+  cursor: grab;
+  transition: box-shadow 160ms;
+}
+.ct-sticky:is(:hover, :focus-within) { z-index: 3; }
+.ct-sticky.is-moved { z-index: 4; box-shadow: var(--ct-note-strip), var(--ct-note-lift); }
+.ct-sticky.is-leaving { pointer-events: none; }
+.ct-embed .ct-sticky, .is-viewer .ct-sticky, .ct-sticky.is-pinned { cursor: default; }
+/* The lifted corner */
+.ct-sticky::after {
+  content: "";
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 38px;
+  height: 38px;
+  border-bottom-right-radius: var(--ct-note-radius);
+  background: linear-gradient(135deg, transparent 47%, rgb(0 0 0 / 0.22) 50%, var(--ct-paper-fold) 56%, var(--ct-paper) 82%, rgb(0 0 0 / 0.12) 100%), linear-gradient(135deg, transparent 50%, var(--ct-paper) 50%);
+  pointer-events: none;
+  transition: width 160ms, height 160ms;
+}
+/* It closes where the note can be sized, so the two are never on top of each other. */
+.ct-sticky:is(:hover, :focus-within, .is-selected, .is-moved):has(.ct-sticky-size)::after { width: 0; height: 0; }
+.ct-sticky.is-pinned::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: 50%;
+  width: 13px;
+  height: 13px;
+  margin-left: -6px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ff9d94, #d43a2f 55%, #8f1d15);
+  box-shadow: 1px 5px 4px rgb(0 0 0 / 0.45), 0 0 0 0.5px rgb(0 0 0 / 0.25);
+}
+.ct-sticky.is-pinned:not(.is-low) .ct-sticky-bar { padding-bottom: 18px; }
+.ct-sticky:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+.ct-sticky-text { flex: 1; min-height: 0; overflow: hidden auto; user-select: none; overflow-wrap: anywhere; font-size: 14px; line-height: 1.45; }
+.ct-sticky-text :is(p, li, h1, h2, h3, h4, h5, h6, strong, em, blockquote) { color: var(--text-normal); }
+.ct-sticky-text :is(h1, h2, h3) { margin: 0 0 6px; font-size: 21px; font-weight: 650; line-height: 1.2; }
+.ct-sticky-text :is(h4, h5, h6) { margin: 0 0 4px; font-size: 16px; }
+.ct-sticky-text :is(p, ul, ol) { margin-block: 0 8px; }
+.ct-sticky-text .task-list-item.is-checked { color: var(--text-faint); }
+.ct-sticky-text input[type="checkbox"]:not(:checked) { border-color: var(--checkbox-border-color); }
+.ct-sticky-text a { color: var(--link-color); }
+.ct-sticky-text a.tag { padding: 1px 7px; background: color-mix(in srgb, currentColor 13%, transparent); border: 0; border-radius: 99px; color: var(--text-normal); font-size: inherit; text-decoration: none; }
+.ct-sticky-text input { pointer-events: none; }
+.cardgrove-view:not(.is-viewer) .ct-sticky[tabindex] .ct-sticky-text input.task-list-item-checkbox { pointer-events: auto; cursor: pointer; }
+/* Where an arrow is pulled from */
+.ct-sticky-dot { position: absolute; top: 50%; z-index: 2; width: 24px; height: 24px; margin-top: -12px; opacity: 0; transition: opacity 120ms; cursor: crosshair; }
+.ct-sticky-dot.is-left { left: -13px; }
+.ct-sticky-dot.is-right { right: -13px; }
+.ct-sticky-dot::before { content: ""; position: absolute; inset: 6px; border: 2px solid var(--ct-ink); border-radius: 50%; background: var(--ct-paper); transition: scale 120ms; }
+.ct-sticky-dot:hover::before { scale: 1.35; }
+.ct-sticky:is(:hover, :focus-within):not(.is-editing) .ct-sticky-dot { opacity: 1; }
+.is-moving .ct-sticky-dot { visibility: hidden; }
+.is-short .ct-sticky-text, .ct-sticky.is-short textarea { font-size: 17px; line-height: 1.4; }
+/* Beside the note, so that it takes no room from the text. The bar may be on the other side. */
+.ct-sticky-time { position: absolute; top: calc(100% + 5px); left: 2px; color: var(--ct-ink-soft); font-size: 11.5px; line-height: 1.2; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 120ms; }
+.ct-sticky.is-low .ct-sticky-time { top: auto; bottom: calc(100% + 5px); }
+.ct-sticky:hover .ct-sticky-time { opacity: 1; }
+.ct-sticky.is-editing :is(.ct-sticky-text, .ct-sticky-time) { display: none; }
+.ct-sticky textarea, .ct-sticky textarea:is(:hover, :focus) { flex: 1; width: 100%; min-height: 0; padding: 0; resize: none; background: transparent; border: 0; border-radius: 0; box-shadow: none; color: var(--text-normal); font-family: var(--font-text); font-size: 14px; line-height: 1.45; }
+.ct-sticky-body { display: flow-root; }
+/* One line: a slip of paper with its color along the side */
+.ct-sticky.is-compact:not(.is-editing) { --ct-note-strip: inset 5px 0 0 color-mix(in oklab, var(--ct-paper) 72%, #000); --ct-note-fill: color-mix(in oklab, var(--ct-paper) 55%, #fff); justify-content: center; padding: 0 14px 0 17px; border-radius: min(5px, var(--ct-note-radius)); }
+.ct-sticky.is-compact:not(.is-editing) .ct-sticky-text { flex: none; overflow: hidden; }
+.is-compact .ct-sticky-body { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.ct-sticky.is-compact:not(.is-editing)::after { display: none; }
+.ct-sticky textarea::placeholder { color: var(--text-faint); }
+
+/* Its bar. The outer box closes the gap to the note, so the mouse can cross it. */
+.ct-sticky-bar {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  padding-bottom: 10px;
+  transform: translateX(-50%) scale(max(1, 1 / var(--ct-zoom, 1)));
+  transform-origin: 50% 100%;
+  visibility: hidden;
+  transition: visibility 0s 220ms;
+}
+.ct-sticky.is-low .ct-sticky-bar { top: 100%; bottom: auto; padding: 10px 0 0; transform-origin: 50% 0; }
+.ct-sticky-tools {
+  --text-normal: var(--ct-ink);
+  --text-muted: var(--ct-ink-soft);
+  --icon-color: var(--ct-ink-soft);
+  --icon-color-hover: var(--ct-ink);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 9px;
+  border: 1px solid var(--ct-line);
+  border-radius: min(10px, calc(var(--ct-note-radius) * 1.5));
+  background: var(--ct-note-bar);
+  box-shadow: 0 8px 20px rgb(0 0 0 / 0.35);
+  opacity: 0;
+  translate: 0 6px;
+  scale: 0.96;
+  transition: opacity 120ms 100ms, translate 160ms 100ms, scale 160ms 100ms;
+}
+.ct-sticky.is-low .ct-sticky-tools { translate: 0 -6px; }
+.ct-sticky:is(:hover, :focus-within) .ct-sticky-bar { visibility: visible; transition-delay: 0s; }
+.ct-sticky:is(:hover, :focus-within) .ct-sticky-tools { opacity: 1; translate: 0 0; scale: 1; transition-delay: 60ms; transition-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1.3); }
+.is-moving .ct-sticky-bar { visibility: hidden !important; }
+.ct-sticky-grip { display: flex; color: var(--ct-ink-soft); opacity: 0.8; cursor: grab; }
+.is-pinned .ct-sticky-grip { opacity: 0.3; cursor: default; }
+.ct-sticky-tools .ct-paper { flex: none; width: 18px; height: 18px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: var(--ct-paper); box-shadow: none; cursor: pointer; transition: scale 140ms cubic-bezier(0.2, 0.9, 0.3, 1.6); }
+.ct-sticky-tools .ct-paper:hover { scale: 1.2; }
+.ct-sticky-tools .ct-paper[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ct-note-bar), 0 0 0 4px var(--interactive-accent); }
+.ct-sticky-tools .ct-tool { opacity: 1; }
+.ct-sticky-tools .ct-tool svg { color: inherit; stroke: currentColor; opacity: 1; }
+.ct-sticky-line { width: 1px; height: 20px; background: var(--ct-line); }
+.ct-sticky-tools .ct-tool { flex: none; width: 26px; height: 26px; padding: 4px; color: var(--ct-ink-soft); --icon-size: 17px; }
+.ct-sticky-tools .ct-tool:hover { background: color-mix(in srgb, var(--ct-ink) 14%, transparent); color: var(--ct-ink); }
+.ct-sticky-tools .ct-tool.is-active, .is-editing .ct-sticky-tools .ct-sticky-md { background: color-mix(in srgb, var(--interactive-accent) 35%, transparent); color: var(--ct-ink); }
+.ct-sticky-tools button:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+.ct-sticky-size { position: absolute; right: 0; bottom: 0; z-index: 1; display: flex; align-items: flex-end; justify-content: flex-end; width: 28px; height: 28px; padding: 6px; color: var(--text-muted); --icon-size: 12px; opacity: 0; transition: opacity 120ms; cursor: nwse-resize; }
+.ct-sticky:is(:hover, :focus-within, .is-selected) .ct-sticky-size { opacity: 0.75; }
+.ct-sticky .ct-sticky-size:hover { opacity: 1; }
+.is-viewer .ct-edit-only { display: none; }
+
+/* Groups of sticky notes. Only the tab takes the mouse, so cards under the frame can still be used. */
+.ct-sgroup {
+  --ct-color: var(--ct-paper);
+  border: 1.5px dashed color-mix(in oklab, var(--ct-tone) 60%, transparent);
+  border-radius: calc(var(--ct-note-radius) * 1.4);
+  background: color-mix(in oklab, var(--ct-tone) 9%, transparent);
+  pointer-events: none;
+  transition: background-color 120ms, border-color 120ms;
+}
+.ct-sgroup.ct-drop { border-color: var(--ct-tone); background: color-mix(in oklab, var(--ct-tone) 22%, transparent); }
+/* The tab grows a little when the board is zoomed out, so its buttons can still be hit. */
+.ct-sgroup > .ct-tab { top: -19px; z-index: 2; gap: 4px; height: 30px; padding: 0 3px; pointer-events: auto; transform: scale(clamp(1, 1 / var(--ct-zoom, 1), 1.7)); transform-origin: 0 100%; }
+:is(.ct-embed, .is-viewer) .ct-sgroup > .ct-tab { padding: 0 10px; }
+.ct-sgroup-name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.ct-viewport .ct-sgroup .ct-tab .ct-tool { flex: none; width: 26px; height: 24px; padding: 3px; border-radius: 5px; cursor: pointer; color: inherit; --icon-color: currentColor; --icon-color-hover: currentColor; --icon-size: 17px; background: transparent; transition: background-color 100ms; }
+.ct-viewport .ct-sgroup .ct-tab .ct-tool:hover { background: color-mix(in srgb, currentColor 24%, transparent); }
+.ct-viewport .ct-sgroup .ct-tab .ct-tool:active { background: color-mix(in srgb, currentColor 40%, transparent); }
+.ct-viewport .ct-sgroup.is-folded .ct-tab .ct-tool { width: clamp(34px, 24px / var(--ct-zoom, 1), 42px); height: clamp(34px, 24px / var(--ct-zoom, 1), 42px); padding: 6px; --icon-size: clamp(20px, 15px / var(--ct-zoom, 1), 28px); }
+.ct-viewport .ct-sgroup .ct-tab .ct-tool svg { color: inherit; stroke: currentColor; }
+.ct-viewport .ct-sgroup .ct-tab .ct-tool:focus-visible { outline: 2px solid currentColor; }
+.ct-viewport .ct-sgroup input.ct-sgroup-input { width: 130px; height: 18px; padding: 0 3px; background: rgb(255 255 255 / 0.85); border: 0; border-radius: 3px; box-shadow: none; color: #1e2126; font: inherit; }
+/* Folded: a small pile of paper */
+.ct-sgroup.is-folded {
+  border: 1px solid var(--ct-note-edge);
+  border-radius: var(--ct-note-radius);
+  background: var(--ct-note-fill);
+  box-shadow: var(--ct-note-strip), 4px 4px 0 -1px color-mix(in oklab, var(--ct-paper) 75%, #000), 8px 8px 0 -2px color-mix(in oklab, var(--ct-paper) 55%, #000), var(--ct-note-shadow);
+  pointer-events: auto;
+  cursor: grab;
+}
+.ct-viewport .ct-sgroup.is-folded > .ct-tab { position: static; height: 100%; padding: 0 5px; transform: none; background: none; border: 0; box-shadow: none; color: var(--ct-note-ink); font-size: 14px; }
+.ct-sgroup.is-folded .ct-sgroup-name { flex: 1; }
+.ct-sgroup.is-folded.ct-drop { outline: 3px solid var(--interactive-accent); outline-offset: 2px; }
+:is(.ct-embed, .is-viewer) .ct-sgroup.is-folded { cursor: default; }
+
+/* "Match theme" on a dark board: a dark note with its color as an edge. Parchment and Corkboard are made of paper and keep it. */
+:is(.theme-dark .cardgrove-view:is([data-ct-theme="glass"], [data-ct-theme="codex"], [data-ct-theme="blueprint"], [data-ct-theme="minimal"], [data-ct-theme="native"]), .cardgrove-view:is([data-ct-theme="grove"], [data-ct-theme="astral"], [data-ct-theme="terminal"], [data-ct-theme="brutalist"], [data-ct-theme="neon noir"]))[data-ct-notes="theme"] {
+  --ct-on-note: var(--ct-ink);
+  --ct-note-light: none;
+  --ct-note-texture: none;
+  &:not([data-ct-theme="glass"], [data-ct-theme="native"]) { --ct-note-ground: var(--ct-ground); }
+  & :is(.ct-sticky, .ct-sgroup) {
+    --ct-note-fill: color-mix(in oklab, var(--ct-paper) 17%, var(--ct-note-ground));
+    --ct-note-edge: color-mix(in oklab, var(--ct-paper) 42%, var(--ct-note-ground));
+    --ct-note-ink: color-mix(in oklab, var(--ct-paper) 16%, #fff);
+    --ct-note-strip: inset 0 3px 0 var(--ct-paper);
+    --ct-note-shadow: 0 6px 16px -4px rgb(0 0 0 / 0.55);
+    --ct-note-lift: 0 24px 34px -10px rgb(0 0 0 / 0.75);
+  }
+  & .ct-sticky {
+    --ct-code: 0.86;
+    --text-normal: var(--ct-note-ink);
+    --text-muted: color-mix(in oklab, var(--ct-note-ink) 82%, var(--ct-note-fill));
+    --text-faint: color-mix(in oklab, var(--ct-note-ink) 68%, var(--ct-note-fill));
+    --link-color: var(--ct-paper);
+    --link-color-hover: #fff;
+    --link-external-color: var(--ct-paper);
+    --code-normal: var(--ct-note-ink);
+    --code-background: rgb(255 255 255 / 0.1);
+    --list-marker-color: var(--ct-paper);
+    --checklist-done-color: var(--text-faint);
+    --checkbox-border-color: var(--ct-paper);
+    --checkbox-color: var(--ct-paper);
+    --checkbox-marker-color: #1e2126;
+  }
+  & .ct-sticky::after { display: none; }
+  & .ct-sticky.is-compact:not(.is-editing) { --ct-note-strip: inset 5px 0 0 var(--ct-paper); --ct-note-fill: color-mix(in oklab, var(--ct-paper) 12%, var(--ct-note-ground)); }
+  &[data-ct-theme="blueprint"] :is(.ct-sticky, .ct-sgroup.is-folded) { --ct-note-fill: color-mix(in oklab, var(--ct-paper) 24%, var(--ct-note-ground)); --ct-note-edge: var(--ct-paper); --ct-note-strip: 0 0 transparent; --ct-note-shadow: 0 0 transparent; border-style: dashed; }
+  &[data-ct-theme="astral"] :is(.ct-sticky, .ct-sgroup) { --ct-note-shadow: 0 0 22px color-mix(in srgb, var(--ct-paper) 16%, transparent); }
+  &[data-ct-theme="terminal"] :is(.ct-sticky, .ct-sgroup) { --ct-note-fill: color-mix(in oklab, var(--ct-paper) 8%, var(--ct-note-ground)); --ct-note-edge: color-mix(in oklab, var(--ct-paper) 70%, var(--ct-note-ground)); --ct-note-strip: 0 0 transparent; --ct-note-shadow: 0 0 12px color-mix(in srgb, var(--ct-paper) 24%, transparent); --ct-note-lift: 0 0 26px color-mix(in srgb, var(--ct-paper) 45%, transparent); }
+  &[data-ct-theme="terminal"] .ct-sticky :is(.ct-sticky-text, textarea) { font-family: var(--font-monospace); }
+  &[data-ct-theme="brutalist"] :is(.ct-sticky, .ct-sgroup) { --ct-note-edge: var(--ct-paper); --ct-note-strip: 0 0 transparent; --ct-note-shadow: 5px 5px 0 color-mix(in oklab, var(--ct-paper) 50%, #000); --ct-note-lift: 11px 11px 0 color-mix(in oklab, var(--ct-paper) 40%, #000); }
+  &[data-ct-theme="brutalist"] .ct-sticky { border-width: 2px; }
+  &[data-ct-theme="neon noir"] :is(.ct-sticky, .ct-sgroup) { --ct-note-edge: var(--ct-paper); --ct-note-strip: 0 0 transparent; --ct-note-shadow: 0 0 16px color-mix(in srgb, var(--ct-paper) 30%, transparent); --ct-note-lift: 0 0 36px color-mix(in srgb, var(--ct-paper) 55%, transparent); }
+}
+
+/* Drawings: over everything on the board, and never in the way of the mouse */
+.ct-ink { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 5; }
+.ct-ink path { fill: none; stroke: var(--ct-pen); stroke-linecap: round; stroke-linejoin: round; }
+.ct-ink .ct-ink-head { fill: var(--ct-pen); stroke-width: 1; }
+.ct-ink .ct-marker path { stroke-opacity: 0.38; }
+[data-ct-ink="ink"] { --ct-pen: var(--ct-ink); }
+[data-ct-ink="red"] { --ct-pen: #ef5350; }
+[data-ct-ink="orange"] { --ct-pen: #f0932b; }
+[data-ct-ink="green"] { --ct-pen: #3cae66; }
+[data-ct-ink="blue"] { --ct-pen: #3d8bf2; }
+[data-ct-ink="violet"] { --ct-pen: #a06cf0; }
+.ct-ink .is-on-paper[data-ct-ink="ink"] { --ct-pen: var(--ct-on-note); }
+.ct-ink-markers { mix-blend-mode: var(--ct-marker-blend); }
+.ct-ink-pad { position: absolute; inset: 0; display: none; cursor: crosshair; touch-action: none; }
+.is-drawing > .ct-ink-pad { display: block; }
+.ct-ink-pad.is-hand { cursor: grab; }
+.ct-bulk.ct-ink-bar { --text-normal: var(--ct-ink); --icon-color: var(--ct-ink); background: var(--ct-note-bar); }
+.ct-ink-line { width: 1px; height: 18px; margin: 0 4px; background: var(--ct-line); }
+.ct-bulk.ct-ink-bar button { display: flex; align-items: center; justify-content: center; min-width: 30px; height: 30px; padding: 0 7px; --icon-size: 17px; }
+.ct-bulk.ct-ink-bar button:not([aria-pressed="true"]) { border-color: transparent; }
+.ct-bulk.ct-ink-bar button:hover { background: color-mix(in srgb, var(--text-normal) 12%, transparent); }
+.ct-bulk.ct-ink-bar button[aria-pressed="true"] { border-color: var(--interactive-accent); background: color-mix(in srgb, var(--interactive-accent) 22%, transparent); }
+.ct-ink-color::before { content: ""; width: 16px; height: 16px; border-radius: 50%; background: var(--ct-pen); }
+.ct-ink-width span { width: 16px; border-radius: 4px; background: currentColor; }
+.ct-select-box { position: absolute; z-index: 5; border: 1px solid var(--interactive-accent); background: color-mix(in srgb, var(--interactive-accent) 14%, transparent); pointer-events: none; }
+.ct-bulk .ct-paper { width: 18px; height: 18px; min-height: 0; padding: 0; border: 1px solid rgb(0 0 0 / 0.3); border-radius: 50%; background: var(--ct-paper); }
+
+/* A card that is being carried */
+.ct-card.is-moved { box-shadow: var(--ct-shadow-main), 0 22px 32px -10px rgb(0 0 0 / 0.55); }
+.ct-card { transition: opacity 120ms, box-shadow 160ms; }
+
+/* Settings: every link type with its color, line and arrow, in as many columns as fit */
+.ct-lines { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; }
+.ct-line { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 6px 4px 10px; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); }
+.ct-line.is-hidden, .ct-lines-none.is-hidden { display: none; }
+.ct-line-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct-line input.ct-line-color { -webkit-appearance: none; appearance: none; flex: none; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 4px; background: var(--ct-color); cursor: pointer; }
+.ct-line input.ct-line-color::-webkit-color-swatch-wrapper { display: none; }
+.ct-line button { flex: none; height: 26px; padding: 0 5px; background: transparent; box-shadow: none; cursor: pointer; }
+.ct-line button:hover { background: var(--background-modifier-hover); }
+.ct-line :is(button, input):focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 1px; }
+.ct-line-dash span { display: block; width: 30px; border-top: 2px solid var(--ct-color); }
+.ct-line-dash.is-dashed span { border-top-style: dashed; }
+.ct-line button[aria-pressed] { color: var(--text-faint); opacity: 0.45; }
+.ct-line button.is-on { opacity: 1; }
+.ct-line button.is-on svg { stroke: var(--ct-color); }
+.ct-line button.is-unused { visibility: hidden; }
+.ct-lines-none { padding: 12px 0; color: var(--text-muted); }
+
+/* A board inside a note: only the drawing, with a few buttons in the corner */
+.ct-embed { position: relative; margin-block: 0.8em; overflow: hidden; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); }
+.ct-embed > .cardgrove-view { position: absolute; inset: 0; }
+.ct-embed > .cardgrove-view > :not(.ct-viewport) { display: none; }
+.ct-embed-bar { position: absolute; top: 8px; right: 8px; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-s); background: rgb(0 0 0 / 0.65); opacity: 0.4; transition: opacity 120ms; }
+.ct-embed-bar button { --icon-color: #fff; --icon-color-hover: #fff; color: #fff; }
+.ct-embed:is(:hover, :focus-within) > .ct-embed-bar { opacity: 1; }
+.ct-embed.is-empty { height: auto !important; }
+.ct-embed-empty { padding: 12px 14px; color: var(--text-muted); font-size: var(--font-ui-small); }

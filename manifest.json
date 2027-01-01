@@ -1,0 +1,9 @@
+{
+  "id": "cardgrove",
+  "name": "Cardgrove",
+  "version": "0.6.0",
+  "minAppVersion": "1.7.2",
+  "description": "See your notes as cards with their links in color, and lay them out on boards with sticky notes and drawings.",
+  "author": "Emircan",
+  "isDesktopOnly": true
+}

@@ -1,0 +1,7 @@
+node_modules/
+graphify-out/
+main.js
+data.json
+data-unreadable-*.json
+test/vault/.obsidian/*
+!test/vault/.obsidian/community-plugins.json
