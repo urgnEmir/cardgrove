@@ -573,6 +573,15 @@ describe("Cardgrove live checks", { concurrency: 4, timeout: 90_000 }, () => {
       const cards = await c.run("return ['.side-dock-ribbon-action[aria-label=\"Open Cardgrove\"]','.workspace-tab-header[data-type=\"cardgrove-view\"]'].map(s=>document.querySelectorAll(s+' svg.cardgrove rect').length)");
       assert.deepEqual(cards, [4, 4], "expected the four cards on its antlers in both places");
     });
+    await t.test("in a narrow pane every button is on the toolbar or in the menu behind the three dots", async () => {
+      const bar = () => c.run("const p=document.querySelector('.cardgrove-view').getBoundingClientRect(); return [...document.querySelectorAll('.ct-toolbar button')].filter(e=>{const r=e.getBoundingClientRect(), hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2); return r.width&&r.left>=p.left&&r.right<=p.right&&(e.contains(hit)||e.disabled&&hit===e.parentElement)}).map(e=>e.getAttribute('aria-label').replace(/ \\(.*/,''))");
+      const pane = (width) => c.run(`Object.assign(app.workspace.getLeavesOfType('cardgrove-view')[0].containerEl.style,{flex:${width ? "'none'" : "''"},width:'${width}'}); return 1`);
+      const all = await waitFor(async () => { const now = await bar(); return now.length >= 12 && now; }, "the whole toolbar, without a notice over it", 15000);
+      await pane("240px"); await c.wait("return !!document.querySelector('.ct-toolbar button.is-spare')", "a shorter toolbar"); const kept = await bar(); await c.click(await c.at(".ct-toolbar [aria-label=More]")); const menu = await c.wait("const t=[...document.querySelectorAll('.menu .menu-item-title')].map(e=>e.textContent); return t.length?t:null", "menu");
+      assert.ok(kept.length >= 4 && kept.length < all.length, `expected a short toolbar at 240 pixels, got ${kept}`); assert.deepEqual(all.filter((n) => !kept.includes(n) && !menu.includes(n)), [], "expected no button to be lost");
+      await c.click(await c.run("const r=[...document.querySelectorAll('.menu .menu-item')].find(e=>e.textContent==='Draw on the board').getBoundingClientRect(); return {x:r.left+r.width/2,y:r.top+r.height/2}")); await c.wait("return !!document.querySelector('.cardgrove-view.is-drawing')", "drawing from the menu");
+      await c.run(B + "board.drawings.toggle(false); return 1"); await pane(""); await waitFor(async () => (await bar()).join() === all.join(), "the whole toolbar again", 15000);
+    });
     await t.test("the settings page shows every setting and keeps what is changed there", async () => {
       await c.run("app.setting.open(); app.setting.openTabById('cardgrove'); return 1"); await c.wait("return !!app.setting.activeTab?.containerEl.querySelector('.ct-line')", "settings page");
       const page = "const el=app.setting.activeTab.containerEl, row=(n)=>[...el.querySelectorAll('.setting-item')].find(e=>e.querySelector('.setting-item-name')?.textContent===n), put=(i,v)=>{i.value=v; for(const w of ['input','change']) i.dispatchEvent(new Event(w,{bubbles:true}))}; ";

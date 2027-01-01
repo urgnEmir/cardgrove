@@ -1,6 +1,6 @@
 {
   "name": "cardgrove",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "description": "See your notes as cards with their links in color, and lay them out on boards with sticky notes and drawings.",
   "license": "MIT",
   "scripts": {

@@ -120,7 +120,10 @@ export class Board extends Component implements HoverParent {
   world!: HTMLElement;
   private svg!: SVGSVGElement;
   private legend!: HTMLElement;
+  private bar!: HTMLElement;
+  private spare: HTMLElement[] = []; // what leaves the toolbar when a pane is narrow, in this order
   private status!: HTMLElement;
+  private allBtn!: HTMLElement;
   private modeBtn!: HTMLElement;
   private pinBtn!: HTMLElement;
   private boardsBtn!: HTMLElement;
@@ -201,10 +204,12 @@ export class Board extends Component implements HoverParent {
     this.drawings.build(root, !!this.host);
 
     root.tabIndex = -1; // clicking the board gives it the keyboard
-    const bar = root.createDiv("ct-toolbar");
+    const bar = this.bar = root.createDiv("ct-toolbar");
     this.backBtn = this.button(bar, "arrow-left", "Go back", () => this.go(-1));
     this.forwardBtn = this.button(bar, "arrow-right", "Go forward", () => this.go(1));
     this.status = bar.createSpan("ct-status");
+    this.allBtn = bar.createEl("button", { cls: "ct-show-all", text: "Show all", attr: { "aria-label": "Show every note, however many there are. Large boards take a moment." } });
+    this.allBtn.onclick = () => { this.limitBoost = true; this.render(true); };
     this.modeBtn = this.button(bar, "git-fork", "Show the branch below this note", () => this.show(this.main, this.mode === "focus" ? "branch" : "focus"));
     this.modeBtn.oncontextmenu = (e) => { e.preventDefault(); if (this.main) this.branchMenu(e, this.main); };
     const folderBtn = this.button(bar, "folder-tree", "Show all notes in this note's folder (right-click to choose)", () => {
@@ -215,21 +220,28 @@ export class Board extends Component implements HoverParent {
     folderBtn.oncontextmenu = (e) => { e.preventDefault(); this.pickFolder(); };
     const line = () => bar.createSpan("ct-toolbar-line"); // between where to go, what to add, and how it looks
     line();
-    this.button(bar, "search", "Find a card", () => this.openFind());
-    this.button(bar, "plus", "Add another note to the board", () => this.pickNote());
+    const findBtn = this.button(bar, "search", "Find a card", () => this.openFind());
+    const addBtn = this.button(bar, "plus", "Add another note to the board", () => this.pickNote());
     this.sharedBtn = this.button(bar, "combine", "Show what these notes have in common", () => this.toggleShared());
-    this.button(bar, "sticky-note", "Add a sticky note (or double-click an empty spot)", () => this.stickies.add()).addClass("ct-edit-only");
+    const stickyBtn = this.button(bar, "sticky-note", "Add a sticky note (or double-click an empty spot)", () => this.stickies.add());
+    stickyBtn.addClass("ct-edit-only");
     const drawBtn = this.button(bar, "pencil-line", "Draw on the board (D)", () => this.drawings.toggle());
     drawBtn.addClass("ct-edit-only");
     line();
     this.boardsBtn = this.button(bar, "bookmark", "Save or open a board", () => this.openBoards());
     this.pinBtn = this.button(bar, "pin", "Pin: stop following the open note", () => this.togglePin());
-    this.button(bar, "maximize", "Fit to view", () => this.fit());
+    const fitBtn = this.button(bar, "maximize", "Fit to view", () => this.fit());
     this.looksBtn = this.button(bar, "palette", "Appearance", () => this.toggleLooks());
     this.looksBtn.setAttr("aria-expanded", "false");
     this.viewerBtn = this.button(bar, "eye", "Viewer mode: notes cannot be changed here. Click to leave it", () => this.toggleViewer());
     const more = this.button(bar, "more-horizontal", "More", () => {
-      const menu = new Menu();
+      const menu = new Menu(), spare = bar.findAll("button.is-spare") as HTMLButtonElement[];
+      if (this.status.hasClass("is-spare")) menu.addItem((i) => i.setTitle(this.status.textContent).setIsLabel(true));
+      for (const b of spare) {
+        const icon = Array.from(b.querySelector("svg")?.classList ?? []).find((c) => c.startsWith("lucide-")) ?? null;
+        menu.addItem((i) => i.setTitle((b.textContent || b.getAttr("aria-label")!).replace(/ \(.*/, "")).setIcon(icon).setDisabled(b.disabled).setChecked(b.hasClass("is-active")).onClick(() => b.click()));
+      }
+      if (spare.length) menu.addSeparator();
       menu.addItem((i) => i.setTitle("Recall mode").setIcon("graduation-cap").setChecked(this.recall).onClick(() => this.toggleRecall()));
       const { nextUndo, nextRedo } = this.plugin.history;
       menu.addItem((i) => i.setTitle(nextUndo ? `Undo ${nextUndo}` : "Undo").setIcon("undo-2").setDisabled(!nextUndo || !this.canEdit).onClick(() => void this.undo(false)));
@@ -245,6 +257,7 @@ export class Board extends Component implements HoverParent {
       const at = more.getBoundingClientRect();
       menu.showAtPosition({ x: at.left, y: at.bottom + 4 }, this.doc);
     });
+    this.spare = [this.status, ...bar.findAll(".ct-toolbar-line"), folderBtn, fitBtn, this.forwardBtn, this.sharedBtn, drawBtn, stickyBtn, this.pinBtn, this.looksBtn, this.boardsBtn, this.allBtn, addBtn, findBtn, this.modeBtn, this.backBtn];
     this.looks = root.createDiv({ cls: "ct-looks is-hidden", attr: { role: "group", "aria-label": "Appearance" } });
     this.registerDomEvent(root, "pointerdown", (e) => {
       const t = e.target as Node;
@@ -804,6 +817,7 @@ export class Board extends Component implements HoverParent {
     this.lines = [];
     this.pieces.clear();
     this.syncToolbar();
+    this.allBtn.hide();
     const rects: Rect[] = [];
 
     const members = this.mode === "folder" ? this.folderNotes() : [];
@@ -815,6 +829,7 @@ export class Board extends Component implements HoverParent {
       this.updateFind(false);
       this.syncSelection();
       this.syncRecall();
+      this.fitToolbar();
       this.drawings.sync();
       this.map?.draw([]);
       this.tx = this.viewport.clientWidth / 2 - 160; this.ty = this.viewport.clientHeight / 2 - 20; this.scale = 1;
@@ -832,6 +847,7 @@ export class Board extends Component implements HoverParent {
     this.syncSelection();
     this.syncRecall();
     this.syncShared();
+    this.fitToolbar();
     this.drawMap();
     if (this.needsFit && this.viewport.clientWidth > 50 && this.viewport.clientHeight > 50) { this.fit(rects); this.needsFit = false; }
     else this.apply();
@@ -844,6 +860,7 @@ export class Board extends Component implements HoverParent {
   private resized() {
     if (!this.viewport.clientWidth) return; // a tab in the background has no size
     if (!this.legendChosen) this.setLegend(this.viewport.clientWidth >= LEGEND_FROM);
+    else this.fitToolbar();
     if (this.needsFit) this.render(false);
     else if (!this.userMoved) this.fit();
     else this.apply(); // the minimap shows how much fits in the pane
@@ -1167,7 +1184,7 @@ export class Board extends Component implements HoverParent {
     const found = pruned?.matched.size;
     if (found !== undefined) this.status.setText(found ? `${found} note${found === 1 ? "" : "s"} match the tags${br.truncated ? ` in the first ${BRANCH_LIMIT}` : ""}` : "No notes in this branch match the tags");
     else this.status.setText(br.truncated ? `Showing the first ${BRANCH_LIMIT} notes of this branch` : `${br.count - 1} note${br.count === 2 ? "" : "s"} ${this.by ? `along ${this.by.dir === "in" ? "← " : ""}${this.by.type}` : "below"}`);
-    if (br.truncated) this.showAll();
+    if (br.truncated) this.allBtn.show();
     const { metrics, treeCardH } = metricsFor(this.density);
     const { children, below } = this.foldTree(br.children);
     this.renderTree(branchLayout(this.center!, children, metrics.cardW, treeCardH), rects, token, pruned?.matched, this.by);
@@ -1177,11 +1194,6 @@ export class Board extends Component implements HoverParent {
     const hint = this.world.createDiv({ cls: "ct-node ct-hint", text: this.by ? `No notes along ${this.by.type} from here.` : "No notes below this one: none names it as its parent." });
     Object.assign(hint.style, { left: `${root.x + root.w / 2 - 150}px`, top: `${root.y + root.h + 16}px`, width: "300px" });
     if (this.host) hint.createDiv().createEl("button", { text: "Show its links" }).onclick = () => this.show(this.center, "focus");
-  }
-
-  private showAll() {
-    const b = this.status.createEl("button", { cls: "ct-show-all", text: "Show all", attr: { "aria-label": "Show every note, however many there are. Large boards take a moment." } });
-    b.onclick = () => { this.limitBoost = true; this.render(true); };
   }
 
   // ---- folder view: every note of a folder, as trees ----
@@ -1195,7 +1207,7 @@ export class Board extends Component implements HoverParent {
     const f = forest(this.plugin.graph, members, this.limit);
     const where = this.folder === "/" ? "the vault" : this.folder.split("/").pop();
     this.status.setText(f.truncated ? `First ${BRANCH_LIMIT} of ${members.length} notes in ${where}` : `${members.length} note${members.length === 1 ? "" : "s"} in ${where}`);
-    if (f.truncated) this.showAll();
+    if (f.truncated) this.allBtn.show();
     const { metrics, treeCardH } = metricsFor(this.density);
     const { children, below } = this.foldTree(f.children);
     this.renderTree(forestLayout(f.lone, f.roots, children, metrics.cardW, treeCardH), rects, token);
@@ -2484,7 +2496,16 @@ export class Board extends Component implements HoverParent {
   private setLegend(open: boolean) {
     this.legend.toggleClass("is-hidden", !open);
     this.legendToggle.toggleClass("is-hidden", open);
+    this.fitToolbar();
     if (!this.userMoved && !this.needsFit) this.fit(); // the free space changed
+  }
+
+  // What has no room beside the link types moves into the menu behind the three dots.
+  private fitToolbar() {
+    for (const el of this.spare) el.removeClass("is-spare");
+    const end = (el: HTMLElement) => el.offsetLeft + el.offsetWidth;
+    const room = this.contentEl.clientWidth - Math.max(end(this.legend), end(this.legendToggle)) - 18;
+    for (const el of this.spare) if (el.offsetWidth && this.bar.offsetWidth > room) el.addClass("is-spare");
   }
 
   private syncToolbar() {
